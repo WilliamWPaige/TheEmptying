@@ -9,7 +9,9 @@ namespace TheEmptying.Modules.People
     /// specialty and stats; R10: current action, movement and history;
     /// R13: hunger, carried goods, skill experience, and likes/dislikes;
     /// R13b: the home stash itself moved to PeopleModule, shared by
-    /// everyone living at the same home building). Identity (name, sex,
+    /// everyone living at the same home building; R25: time preference,
+    /// home want, own/rent preference, rough sleeper, energy and
+    /// comfort). Identity (name, sex,
     /// age, role, specialty) is set
     /// once at creation and never changes; everything else changes over
     /// play - skill levels included, via IncreaseSkill.
@@ -52,6 +54,24 @@ namespace TheEmptying.Modules.People
 
         /// <summary>R17: 100 = full, 0 = parched. Drains every tick; restored by drinking.</summary>
         public double Thirst { get; set; } = 100.0;
+
+        /// <summary>R25: 100 = well rested, 0 = exhausted. Drains every tick except while Sleeping; restored to full on completing a Sleeping action.</summary>
+        public double Energy { get; set; } = 100.0;
+
+        /// <summary>R25: 100 to 0, starting at setting.people.starting_comfort. Drains slowly while homeless (faster the higher HomeWant); a ground sleep costs some (unless RoughSleeper), a home sleep gains some. Below the work-slowdown threshold, timed work takes longer.</summary>
+        public double Comfort { get; set; } = 70.0;
+
+        /// <summary>R25: rolled once at creation (or, for an old save, on load) from the world seed - when this person prefers to sleep.</summary>
+        public TimePreference TimePreference { get; set; }
+
+        /// <summary>R25: 0 to 100, rolled once at creation (or, for an old save, on load) from the world seed - how strongly this person wants a home. Drives comfort drain while homeless; housing itself comes later.</summary>
+        public double HomeWant { get; set; }
+
+        /// <summary>R25: rolled once at creation (or, for an old save, on load) from the world seed - whether this person would rather own or rent a home. Not acted on yet.</summary>
+        public OwnOrRent OwnOrRent { get; set; }
+
+        /// <summary>R25: rolled once at creation (or, for an old save, on load) from the world seed - true if this person is perfectly fine sleeping on the ground (no comfort cost from it).</summary>
+        public bool RoughSleeper { get; set; }
 
         /// <summary>R13: items currently carried (foraged for the stockpile, extra grubs on the way home, or an incidental bonus pickup like flint while gathering rock), by item content Id; empty when carrying nothing. R15 generalized this from a single item+amount pair, since one gathering trip can yield a bonus item alongside the primary good.</summary>
         public Dictionary<string, int> CarriedItems { get; } = new Dictionary<string, int>();

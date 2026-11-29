@@ -630,6 +630,206 @@
             "maximum": 120,
             "category": "People",
             "description": "TEMPORARY placeholder (R23). How long picking up a loose item pile takes, in game minutes, at Hauling skill 20."
+        },
+        {
+            "id": "setting.people.night_owl_chance",
+            "label": "Night owl chance",
+            "valueType": "Number",
+            "default": 0.2,
+            "minimum": 0,
+            "maximum": 1,
+            "category": "People",
+            "description": "TEMPORARY placeholder (R25). The chance, rolled once per person at creation, that their time preference is Night owl instead of Day."
+        },
+        {
+            "id": "setting.people.own_preference_chance",
+            "label": "Own preference chance",
+            "valueType": "Number",
+            "default": 0.5,
+            "minimum": 0,
+            "maximum": 1,
+            "category": "People",
+            "description": "TEMPORARY placeholder (R25). The chance, rolled once per person at creation, that they prefer to own rather than rent a home. Not acted on yet."
+        },
+        {
+            "id": "setting.people.rough_sleeper_chance",
+            "label": "Rough sleeper chance",
+            "valueType": "Number",
+            "default": 0.2,
+            "minimum": 0,
+            "maximum": 1,
+            "category": "People",
+            "description": "TEMPORARY placeholder (R25). The chance, rolled once per person at creation, that they're perfectly fine sleeping on the ground - no comfort cost from it."
+        },
+        {
+            "id": "setting.people.starting_comfort",
+            "label": "Starting comfort",
+            "valueType": "Number",
+            "default": 70,
+            "minimum": 0,
+            "maximum": 100,
+            "category": "People",
+            "description": "TEMPORARY placeholder (R25). Every person's comfort meter starts at this value."
+        },
+        {
+            "id": "setting.people.energy_drain_days",
+            "label": "Energy drain days",
+            "valueType": "Number",
+            "default": 1,
+            "minimum": 0.1,
+            "maximum": 30,
+            "category": "People",
+            "description": "TEMPORARY placeholder (R25). How many game days it takes a full person's energy meter to drain to zero while awake."
+        },
+        {
+            "id": "setting.people.day_sleep_start_hour",
+            "label": "Day sleep start hour",
+            "valueType": "Integer",
+            "default": 22,
+            "minimum": 0,
+            "maximum": 23,
+            "category": "People",
+            "description": "TEMPORARY placeholder (R25). The hour (0-23) a Day-preference person's sleep window starts."
+        },
+        {
+            "id": "setting.people.day_sleep_end_hour",
+            "label": "Day sleep end hour",
+            "valueType": "Integer",
+            "default": 6,
+            "minimum": 0,
+            "maximum": 23,
+            "category": "People",
+            "description": "TEMPORARY placeholder (R25). The hour (0-23) a Day-preference person's sleep window ends (their wake time)."
+        },
+        {
+            "id": "setting.people.night_owl_sleep_start_hour",
+            "label": "Night owl sleep start hour",
+            "valueType": "Integer",
+            "default": 10,
+            "minimum": 0,
+            "maximum": 23,
+            "category": "People",
+            "description": "TEMPORARY placeholder (R25). The hour (0-23) a Night owl's sleep window starts."
+        },
+        {
+            "id": "setting.people.night_owl_sleep_end_hour",
+            "label": "Night owl sleep end hour",
+            "valueType": "Integer",
+            "default": 18,
+            "minimum": 0,
+            "maximum": 23,
+            "category": "People",
+            "description": "TEMPORARY placeholder (R25). The hour (0-23) a Night owl's sleep window ends (their wake time)."
+        },
+        {
+            "id": "setting.people.energy_sleep_threshold_in_hours",
+            "label": "Energy sleep threshold (in sleep hours)",
+            "valueType": "Number",
+            "default": 75,
+            "minimum": 0,
+            "maximum": 100,
+            "category": "People",
+            "description": "TEMPORARY placeholder (R25). During their own preferred sleep hours, a person goes to sleep once energy drops below this value."
+        },
+        {
+            "id": "setting.people.energy_sleep_threshold_out_hours",
+            "label": "Energy sleep threshold (outside sleep hours)",
+            "valueType": "Number",
+            "default": 25,
+            "minimum": 0,
+            "maximum": 100,
+            "category": "People",
+            "description": "TEMPORARY placeholder (R25). Outside their own preferred sleep hours, a person goes to sleep once energy drops below this value."
+        },
+        {
+            "id": "setting.people.full_sleep_hours",
+            "label": "Full sleep hours",
+            "valueType": "Number",
+            "default": 8,
+            "minimum": 0.1,
+            "maximum": 24,
+            "category": "People",
+            "description": "TEMPORARY placeholder (R25). How many game hours a full sleep (from empty to full energy) takes at a home. Ground sleep restores at half this rate."
+        },
+        {
+            "id": "setting.people.ground_sleep_radius_meters",
+            "label": "Ground sleep radius",
+            "valueType": "Number",
+            "default": 20,
+            "minimum": 1,
+            "maximum": 500,
+            "category": "People",
+            "description": "TEMPORARY placeholder (R25). A homeless person sleeps on a free, non-stockpile cell within this many meters of the keep."
+        },
+        {
+            "id": "setting.people.comfort_drain_days_at_max_home_want",
+            "label": "Comfort drain days at max home want",
+            "valueType": "Number",
+            "default": 5,
+            "minimum": 0.1,
+            "maximum": 60,
+            "category": "People",
+            "description": "TEMPORARY placeholder (R25). For a homeless person with home want 100, how many game days it takes comfort to drain from full to zero. Drain scales down linearly with a lower home want; a home want of 0 never drains."
+        },
+        {
+            "id": "setting.people.ground_sleep_comfort_cost",
+            "label": "Ground sleep comfort cost",
+            "valueType": "Number",
+            "default": 10,
+            "minimum": 0,
+            "maximum": 100,
+            "category": "People",
+            "description": "TEMPORARY placeholder (R25). Sleeping on the ground costs this much comfort per sleep, unless the person is a rough sleeper."
+        },
+        {
+            "id": "setting.people.home_sleep_comfort_gain",
+            "label": "Home sleep comfort gain",
+            "valueType": "Number",
+            "default": 10,
+            "minimum": 0,
+            "maximum": 100,
+            "category": "People",
+            "description": "TEMPORARY placeholder (R25). Sleeping at home raises comfort by this much per sleep."
+        },
+        {
+            "id": "setting.people.comfort_work_slowdown_threshold",
+            "label": "Comfort work slowdown threshold",
+            "valueType": "Number",
+            "default": 30,
+            "minimum": 0,
+            "maximum": 100,
+            "category": "People",
+            "description": "TEMPORARY placeholder (R25). Below this comfort value, timed work takes longer (see the slowdown multiplier)."
+        },
+        {
+            "id": "setting.people.comfort_work_slowdown_multiplier",
+            "label": "Comfort work slowdown multiplier",
+            "valueType": "Number",
+            "default": 1.5,
+            "minimum": 1,
+            "maximum": 5,
+            "category": "People",
+            "description": "TEMPORARY placeholder (R25). Below the comfort work slowdown threshold, timed work (digging, gathering, hauling) takes this many times as long."
+        },
+        {
+            "id": "setting.people.make_everyone_tired_meter",
+            "label": "Make everyone tired meter",
+            "valueType": "Number",
+            "default": 20,
+            "minimum": 0,
+            "maximum": 100,
+            "category": "People",
+            "description": "TEMPORARY placeholder (R25). The \"Make everyone tired\" cheat sets every person's energy meter to this value."
+        },
+        {
+            "id": "setting.people.make_everyone_low_comfort_meter",
+            "label": "Make everyone low-comfort meter",
+            "valueType": "Number",
+            "default": 20,
+            "minimum": 0,
+            "maximum": 100,
+            "category": "People",
+            "description": "TEMPORARY placeholder (R25). The \"Set everyone's comfort to 20\" cheat sets every person's comfort meter to this value."
         }
     ]
 }

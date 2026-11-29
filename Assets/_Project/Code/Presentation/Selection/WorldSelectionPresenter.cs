@@ -260,7 +260,7 @@ namespace TheEmptying.Presentation.Selection
 
                 if (_zonePresenter != null && _zonePresenter.TryGetZoneForInstance(hit.collider.gameObject, out EntityId zoneId))
                 {
-                    Select(new ZoneSelectionTarget(_zonesModule, _peopleModule, _content, _mapModule, zoneId, HandleZoneRemoved, RefreshZoneVisuals, OnModifyZoneRequested, _showToast));
+                    Select(new ZoneSelectionTarget(_zonesModule, _content, _mapModule, zoneId, HandleZoneRemoved, RefreshZoneVisuals, OnModifyZoneRequested, _showToast));
                     return;
                 }
 

@@ -11,7 +11,7 @@ namespace TheEmptying.Modules.Zones
     /// pieces. CenterX/CenterZ are a cached centroid (in world meters,
     /// computed once by ZonesModule from Cells) for "nearest zone"
     /// distance heuristics only - never the authoritative shape, and
-    /// never recomputed here. A Living Area has no Spots or
+    /// never recomputed here. A non-stockpile zone has no Spots or
     /// StockpileItems entries.
     /// </summary>
     public sealed class ZoneState

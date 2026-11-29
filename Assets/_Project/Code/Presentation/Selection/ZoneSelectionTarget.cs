@@ -3,7 +3,6 @@ using System.Collections.Generic;
 using System.Linq;
 using TheEmptying.Core.Content;
 using TheEmptying.Modules.Map;
-using TheEmptying.Modules.People;
 using TheEmptying.Modules.Zones;
 using UnityEngine;
 using UnityEngine.UIElements;
@@ -15,8 +14,7 @@ namespace TheEmptying.Presentation.Selection
     /// R18b: an info window selection for a placed zone - its name, type
     /// and painted area. A Stockpile shows spots used/total, its total
     /// stored amount, and a row per known item (amount, and R22a's Store
-    /// only / Don't store toggles). A Living Area shows how many people
-    /// are inside it right now. R21: both have a Modify button (opens
+    /// only / Don't store toggles). R21: both have a Modify button (opens
     /// the zoning menu with this zone loaded) and a Delete button, which
     /// asks "Delete "name"? This can't be undone." before actually
     /// deleting. A zone's own on-screen highlight is its tint
@@ -27,7 +25,6 @@ namespace TheEmptying.Presentation.Selection
     public sealed class ZoneSelectionTarget : ISelectionTarget
     {
         private readonly ZonesModule _zonesModule;
-        private readonly PeopleModule _peopleModule;
         private readonly ContentDatabase _content;
         private readonly MapModule _mapModule;
         private readonly EntityId _id;
@@ -41,10 +38,9 @@ namespace TheEmptying.Presentation.Selection
 
         public EntityId Id => _id;
 
-        public ZoneSelectionTarget(ZonesModule zonesModule, PeopleModule peopleModule, ContentDatabase content, MapModule mapModule, EntityId id, Action onRemoved, Action onZoneChanged, Action<EntityId> onModify, Action<string> showToast)
+        public ZoneSelectionTarget(ZonesModule zonesModule, ContentDatabase content, MapModule mapModule, EntityId id, Action onRemoved, Action onZoneChanged, Action<EntityId> onModify, Action<string> showToast)
         {
             _zonesModule = zonesModule;
-            _peopleModule = peopleModule;
             _content = content;
             _mapModule = mapModule;
             _id = id;
@@ -95,10 +91,6 @@ namespace TheEmptying.Presentation.Selection
             if (zone.ZoneTypeId == ZonesModule.StockpileTypeId)
             {
                 BuildStockpileContent(container, zone);
-            }
-            else if (zone.ZoneTypeId == ZonesModule.LivingAreaTypeId)
-            {
-                BuildLivingAreaContent(container, zone);
             }
 
             var buttonRow = new VisualElement { style = { flexDirection = FlexDirection.Row, marginTop = 14 } };
@@ -335,18 +327,6 @@ namespace TheEmptying.Presentation.Selection
             wrapper.Add(new Label(label) { style = { color = value ? new Color(0.6f, 0.9f, 0.6f) : new Color(0.75f, 0.75f, 0.75f) } });
 
             return wrapper;
-        }
-
-        private void BuildLivingAreaContent(VisualElement container, ZoneState zone)
-        {
-            int peopleInside = _peopleModule == null
-                ? 0
-                : _zonesModule.CountPeopleInside(_id, _peopleModule.People.Select(r => (r.Value.WorldX, r.Value.WorldZ)));
-
-            container.Add(new Label($"People inside: {peopleInside}")
-            {
-                style = { color = Color.white, unityFontStyleAndWeight = FontStyle.Bold }
-            });
         }
 
         private void RequestModify()

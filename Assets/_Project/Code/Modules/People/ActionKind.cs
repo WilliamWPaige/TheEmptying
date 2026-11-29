@@ -27,6 +27,9 @@ namespace TheEmptying.Modules.People
         Drinking,
 
         /// <summary>R23: picking up a loose item pile off the ground - duration is a placeholder time blended by Hauling skill (DurationTicks, like Digging). Grants experience in SkillId.</summary>
-        Haul
+        Haul,
+
+        /// <summary>R25: sleeping, at home or on the ground - duration is computed once at start from how much energy needs restoring at the current restore rate (DurationTicks, like Eating). Restores energy to full on completion; never interrupted except by hunger or thirst reaching zero.</summary>
+        Sleeping
     }
 }

@@ -65,6 +65,9 @@ namespace TheEmptying.Presentation.Selection
 
             BuildHungerSection(container, person);
             BuildThirstSection(container, person);
+            BuildEnergySection(container, person);
+            BuildComfortSection(container, person);
+            BuildHomePreferencesSection(container, person);
             BuildActionSection(container, person);
             BuildCarryingAndStashSection(container, person);
             BuildWalletSection(container, person);
@@ -140,6 +143,68 @@ namespace TheEmptying.Presentation.Selection
             });
             container.Add(outer);
             container.Add(new Label($"{person.Thirst:0} / 100") { style = { color = new Color(0.8f, 0.8f, 0.8f), marginLeft = 8, marginBottom = 10 } });
+        }
+
+        /// <summary>R25: 100 (well rested) to 0 (exhausted), the same bar as Hunger/Thirst - green while rested, red once below the (outside-sleep-hours) sleep threshold.</summary>
+        private void BuildEnergySection(VisualElement container, PersonState person)
+        {
+            container.Add(SectionHeading("Energy"));
+
+            double fraction = System.Math.Clamp(person.Energy / 100.0, 0.0, 1.0);
+            bool tired = person.Energy < _peopleModule.EnergySleepThresholdOutHours;
+
+            var outer = new VisualElement
+            {
+                style = { height = 10, marginLeft = 8, marginBottom = 4, backgroundColor = new Color(1f, 1f, 1f, 0.15f) }
+            };
+            outer.Add(new VisualElement
+            {
+                style =
+                {
+                    height = 10,
+                    width = Length.Percent((float)(fraction * 100.0)),
+                    backgroundColor = tired ? new Color(0.85f, 0.25f, 0.25f) : new Color(0.75f, 0.6f, 0.95f)
+                }
+            });
+            container.Add(outer);
+            container.Add(new Label($"{person.Energy:0} / 100") { style = { color = new Color(0.8f, 0.8f, 0.8f), marginLeft = 8, marginBottom = 10 } });
+        }
+
+        /// <summary>R25: 100 to 0, the same bar as Hunger/Thirst - green while comfortable, red once below the work-slowdown threshold.</summary>
+        private void BuildComfortSection(VisualElement container, PersonState person)
+        {
+            container.Add(SectionHeading("Comfort"));
+
+            double fraction = System.Math.Clamp(person.Comfort / 100.0, 0.0, 1.0);
+            bool low = person.Comfort < _peopleModule.ComfortWorkSlowdownThreshold;
+
+            var outer = new VisualElement
+            {
+                style = { height = 10, marginLeft = 8, marginBottom = 4, backgroundColor = new Color(1f, 1f, 1f, 0.15f) }
+            };
+            outer.Add(new VisualElement
+            {
+                style =
+                {
+                    height = 10,
+                    width = Length.Percent((float)(fraction * 100.0)),
+                    backgroundColor = low ? new Color(0.85f, 0.25f, 0.25f) : new Color(0.9f, 0.75f, 0.4f)
+                }
+            });
+            container.Add(outer);
+            container.Add(new Label($"{person.Comfort:0} / 100") { style = { color = new Color(0.8f, 0.8f, 0.8f), marginLeft = 8, marginBottom = 10 } });
+        }
+
+        /// <summary>R25: the facts behind sleep and (later) housing - rolled once at creation from the world seed.</summary>
+        private static void BuildHomePreferencesSection(VisualElement container, PersonState person)
+        {
+            container.Add(SectionHeading("Home"));
+
+            string timePreference = person.TimePreference == TimePreference.NightOwl ? "Night owl" : "Day";
+            container.Add(new Label($"Time preference: {timePreference}") { style = { color = new Color(0.85f, 0.85f, 0.85f), marginLeft = 8 } });
+            container.Add(new Label($"Home want: {person.HomeWant:0} / 100") { style = { color = new Color(0.85f, 0.85f, 0.85f), marginLeft = 8 } });
+            container.Add(new Label($"Would rather: {(person.OwnOrRent == OwnOrRent.Own ? "Own" : "Rent")}") { style = { color = new Color(0.85f, 0.85f, 0.85f), marginLeft = 8 } });
+            container.Add(new Label($"Rough sleeper: {(person.RoughSleeper ? "Yes" : "No")}") { style = { color = new Color(0.85f, 0.85f, 0.85f), marginLeft = 8, marginBottom = 10 } });
         }
 
         /// <summary>R13: what they're currently carrying (foraged for the stockpile, or an incidental bonus pickup like flint), and what's in their home stash.</summary>
@@ -353,6 +418,7 @@ namespace TheEmptying.Presentation.Selection
                 case ActionKind.Gathering: return "Gathering";
                 case ActionKind.Drinking: return "Drinking";
                 case ActionKind.Haul: return "Hauling";
+                case ActionKind.Sleeping: return "Sleeping";
                 default: return "Idle";
             }
         }

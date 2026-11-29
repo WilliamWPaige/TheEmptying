@@ -49,7 +49,9 @@ namespace TheEmptying.Modules.Zones
     {
         public const string ModuleId = "module.zones";
         public const string StockpileTypeId = "zone.stockpile";
-        public const string LivingAreaTypeId = "zone.living_area";
+
+        /// <summary>R25: the Living Area zone type was removed (housing zones replace it later) - a zone of this type still appearing in an old save is dropped on load; see Read.</summary>
+        private const string RemovedLivingAreaTypeId = "zone.living_area";
 
         public const string LayoutUniformId = "layout.uniform";
         public const string LayoutNaturalId = "layout.natural";
@@ -98,8 +100,6 @@ namespace TheEmptying.Modules.Zones
         public IReadOnlyList<string> Dependencies { get; } = new[] { MapModule.ModuleId, BuildingsModule.ModuleId, PondsModule.ModuleId };
 
         public IEnumerable<KeyValuePair<EntityId, ZoneState>> Zones => _zones.Rows();
-
-        public IEnumerable<KeyValuePair<EntityId, ZoneState>> LivingAreas => _zones.Rows().Where(r => r.Value.ZoneTypeId == LivingAreaTypeId);
 
         public IEnumerable<KeyValuePair<EntityId, ZoneState>> Stockpiles => _zones.Rows().Where(r => r.Value.ZoneTypeId == StockpileTypeId);
 
@@ -218,17 +218,6 @@ namespace TheEmptying.Modules.Zones
             _zones.Add(id, state);
             _context.Events.Post(ZonePlacedEventId, _context.CurrentTick, new EventData().SetString("contentId", zoneTypeId));
             return id;
-        }
-
-        /// <summary>How many people (from the given current set) fall within this zone's painted cells right now. Takes the set as a parameter - this module never reads PeopleModule, so the dependency only ever runs the other way.</summary>
-        public int CountPeopleInside(EntityId zoneId, IEnumerable<(double WorldX, double WorldZ)> peoplePositions)
-        {
-            if (!_zones.TryGet(zoneId, out ZoneState zone))
-            {
-                return 0;
-            }
-
-            return peoplePositions.Count(p => zone.Cells.Contains(_mapModule.WorldToCell(p.WorldX, p.WorldZ)));
         }
 
         private void RecomputeCentroid(ZoneState state)
@@ -1307,6 +1296,12 @@ namespace TheEmptying.Modules.Zones
                 if (savedVersion >= 6)
                 {
                     ReadMoveOrderState(reader, zone);
+                }
+
+                // R25: the Living Area zone type was removed - an old save may still have one; it's dropped here rather than added, since its zone type no longer exists in content.
+                if (zone.ZoneTypeId == RemovedLivingAreaTypeId)
+                {
+                    continue;
                 }
 
                 _zones.Add(id, zone);

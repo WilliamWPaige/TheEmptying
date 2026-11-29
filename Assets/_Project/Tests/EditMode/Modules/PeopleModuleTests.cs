@@ -6,6 +6,7 @@ using NUnit.Framework;
 using TheEmptying.Core;
 using TheEmptying.Core.Content;
 using TheEmptying.Core.Modules;
+using TheEmptying.Core.Entities;
 using TheEmptying.Core.Saves;
 using TheEmptying.Core.Startup;
 using TheEmptying.Core.Timekeeping;
@@ -99,40 +100,6 @@ namespace TheEmptying.Tests.EditMode.Modules
             }
 
             Assert.Fail("Not everyone left the keep within the tick budget.");
-        }
-
-        /// <summary>R12: while at least one Living Area exists, idle people pick their wander spots inside it instead of anywhere nearby.</summary>
-        [Test]
-        public void WithALivingArea_IdlePeopleWanderInsideIt()
-        {
-            using var core = new TempCoreContentCopy();
-            IModule[] modules = ModuleCatalog.CreateModules();
-            (Simulation simulation, StartupReport _) = SimulationBuilder.Build(1, new[] { core.FolderPath }, modules, contentAssets: TempCoreContentCopy.LoadRealContentAssets());
-            var map = (MapModule)modules.First(m => m is MapModule);
-            var buildings = (BuildingsModule)modules.First(m => m is BuildingsModule);
-            var zones = (ZonesModule)modules.First(m => m is ZonesModule);
-            var people = (PeopleModule)modules.First(m => m is PeopleModule);
-
-            FoundKingdom(map, buildings, people);
-
-            // Well clear of the 12x12 keep at the map center, and large enough that pathfinding and wander-target picking both have plenty of room.
-            double livingAreaCenterX = map.WorldWidthMeters * 0.5 + 40;
-            double livingAreaCenterZ = map.WorldDepthMeters * 0.5;
-            EntityId livingAreaId = PlaceZone(zones, map, ZonesModule.LivingAreaTypeId, livingAreaCenterX, livingAreaCenterZ, 20, 20);
-
-            RunUntilEveryoneHasLeftTheKeep(simulation, people);
-
-            for (int i = 0; i < 4000; i++)
-            {
-                simulation.Step();
-            }
-
-            Assert.IsTrue(zones.TryGetZone(livingAreaId, out ZoneState livingArea));
-
-            foreach (PersonState person in people.People.Select(r => r.Value))
-            {
-                Assert.IsTrue(livingArea.Cells.Contains(person.ReservedCell), $"{person.Name}'s reserved cell {person.ReservedCell} is outside the Living Area.");
-            }
         }
 
         [Test]
@@ -519,6 +486,121 @@ namespace TheEmptying.Tests.EditMode.Modules
             CollectionAssert.AreEquivalent(peopleBefore.GetHomeStash(firstPerson.HomeBuildingId.Value), peopleAfter.GetHomeStash(loadedPerson.HomeBuildingId.Value));
         }
 
+        /// <summary>R25: energy, comfort, time preference, home want, own/rent preference and rough sleeper all survive a save and load round trip.</summary>
+        [Test]
+        public void SaveAndLoad_EnergyComfortAndHomePreferences_SurviveTheRoundTrip()
+        {
+            using var core = new TempCoreContentCopy();
+            (Simulation simulation, MapModule map, BuildingsModule buildings, PeopleModule peopleBefore) = BuildNewGame(core);
+            FoundKingdom(map, buildings, peopleBefore);
+
+            EntityId firstId = peopleBefore.People.First().Key;
+            peopleBefore.TryGetPerson(firstId, out PersonState firstPerson);
+
+            firstPerson.Energy = 42.5;
+            firstPerson.Comfort = 18.5;
+            firstPerson.TimePreference = TimePreference.NightOwl;
+            firstPerson.HomeWant = 73;
+            firstPerson.OwnOrRent = OwnOrRent.Rent;
+            firstPerson.RoughSleeper = true;
+
+            using var stream = new MemoryStream();
+            GameSave.Save(simulation, new SaveHeaderInfo { KingdomName = "K", Population = 1 }, stream);
+            stream.Position = 0;
+
+            IModule[] loadedModules = ModuleCatalog.CreateModules();
+            GameSave.Load(stream, new[] { core.FolderPath }, loadedModules, contentAssets: TempCoreContentCopy.LoadRealContentAssets());
+            var peopleAfter = (PeopleModule)loadedModules.First(m => m is PeopleModule);
+
+            Assert.IsTrue(peopleAfter.TryGetPerson(firstId, out PersonState loadedPerson));
+            AssertSameState(firstPerson, loadedPerson);
+        }
+
+        /// <summary>R25: a person read from a save made before these fields existed (SectionVersion 10) rolls time preference, home want, own/rent preference and rough sleeper from the world seed, in range, and gets a starting energy and comfort - rather than erroring or staying at some default zero.</summary>
+        [Test]
+        public void Read_OldSaveWithNoHomePreferenceFields_RollsThemFromTheWorldSeed()
+        {
+            using var core = new TempCoreContentCopy();
+            (Simulation simulation, _, _, PeopleModule people) = BuildNewGame(core);
+
+            EntityId id = simulation.Entities.Create(EntityKind.Person);
+
+            using var stream = new MemoryStream();
+            var writer = new SaveWriter(stream);
+            writer.WriteLong(0); // _nextExitTick
+            writer.WriteInt(0); // _treasuryTenthCopper
+            writer.WriteInt(1); // person count
+
+            writer.WriteEntityId(id);
+            writer.WriteString("unit.person");
+            writer.WriteDouble(0);
+            writer.WriteDouble(0);
+            writer.WriteString("Old Timer");
+            writer.WriteInt((int)PersonSex.Male);
+            writer.WriteInt(30);
+            writer.WriteInt((int)PersonRole.Commoner);
+            writer.WriteString(string.Empty);
+            writer.WriteInt(0); // skills map count
+            writer.WriteInt(0); // attributes map count
+
+            writer.WriteInt(0); // ReservedCell.X
+            writer.WriteInt(0); // ReservedCell.Z
+
+            // WriteAction: a minimal Idle action.
+            writer.WriteInt((int)ActionKind.Idle);
+            writer.WriteString(string.Empty);
+            writer.WriteLong(0);
+            writer.WriteLong(0);
+            writer.WriteInt(0);
+            writer.WriteInt(0);
+            writer.WriteInt(0); // path count
+            writer.WriteInt(0);
+            writer.WriteDouble(0);
+            writer.WriteDouble(0);
+            writer.WriteEntityId(EntityId.None);
+            writer.WriteString(string.Empty);
+            writer.WriteString(string.Empty);
+            writer.WriteString(string.Empty);
+            writer.WriteDouble(0);
+            writer.WriteString(string.Empty);
+
+            writer.WriteInt(0); // history count
+            writer.WriteInt(0); // notes count
+
+            writer.WriteDouble(100); // Hunger
+            writer.WriteDouble(100); // Thirst
+            writer.WriteInt(0); // CarriedItems map count
+            writer.WriteString(string.Empty); // ForagingItemId
+            writer.WriteBool(false); // EatingFromCarried
+            writer.WriteInt(0); // WalletTenthCopper
+            writer.WriteEntityId(EntityId.None); // HomeBuildingId
+            writer.WriteInt((int)PersonGoal.None); // Goal
+            writer.WriteEntityId(EntityId.None); // TargetZoneId
+            writer.WriteEntityId(EntityId.None); // ForagingDeliveryZoneId
+            writer.WriteBool(false); // TargetIsHome
+            writer.WriteBool(false); // TargetIsMound
+            writer.WriteEntityId(EntityId.None); // TargetPondId
+            writer.WriteEntityId(EntityId.None); // TargetLooseItemId (v9)
+            writer.WriteEntityId(EntityId.None); // HaulingLooseItemId (v9)
+            writer.WriteEntityId(EntityId.None); // MoveOrderSourceZoneId (v10)
+            writer.WriteBool(false); // LastAteFromMound
+            // No Energy/Comfort/TimePreference/HomeWant/OwnOrRent/RoughSleeper - these did not exist at SectionVersion 10.
+            writer.WriteStringList(new List<string>()); // LikedSkillIds
+            writer.WriteStringList(new List<string>()); // DislikedSkillIds
+            writer.WriteInt(0); // SkillExperienceHours map count
+
+            writer.WriteInt(0); // home stashes count
+
+            stream.Position = 0;
+            var reader = new SaveReader(stream);
+            people.Read(reader, savedVersion: 10);
+
+            Assert.IsTrue(people.TryGetPerson(id, out PersonState loaded));
+            Assert.That(loaded.HomeWant, Is.InRange(0.0, 100.0));
+            Assert.That(loaded.Energy, Is.InRange(0.0, 100.0));
+            Assert.That(loaded.Comfort, Is.InRange(0.0, 100.0));
+        }
+
         /// <summary>R10/R11: a founded game, with people still waiting inside the keep, survives a save and load round trip exactly (action state, history and the keep-exit timer alike), and continuing the loaded game afterward matches continuing the original unbroken.</summary>
         [Test]
         public void SaveAndLoad_AFoundedGameWithPeopleStillInside_SurvivesTheRoundTripAndKeepsMatchingAfterward()
@@ -622,6 +704,12 @@ namespace TheEmptying.Tests.EditMode.Modules
             Assert.AreEqual(a.TargetIsHome, b.TargetIsHome);
             Assert.AreEqual(a.TargetIsMound, b.TargetIsMound);
             Assert.AreEqual(a.LastAteFromMound, b.LastAteFromMound);
+            Assert.AreEqual(a.Energy, b.Energy);
+            Assert.AreEqual(a.Comfort, b.Comfort);
+            Assert.AreEqual(a.TimePreference, b.TimePreference);
+            Assert.AreEqual(a.HomeWant, b.HomeWant);
+            Assert.AreEqual(a.OwnOrRent, b.OwnOrRent);
+            Assert.AreEqual(a.RoughSleeper, b.RoughSleeper);
             CollectionAssert.AreEquivalent(a.LikedSkillIds, b.LikedSkillIds);
             CollectionAssert.AreEquivalent(a.DislikedSkillIds, b.DislikedSkillIds);
             CollectionAssert.AreEquivalent(a.SkillExperienceHours, b.SkillExperienceHours);
@@ -1169,5 +1257,448 @@ namespace TheEmptying.Tests.EditMode.Modules
                 Assert.AreEqual(expectedMeter, person.Thirst);
             }
         }
+
+        #region R25: time of day, energy/sleep and comfort
+
+        /// <summary>R25: the "Make everyone tired" cheat sets every current person's energy to the placeholder meter value, immediately.</summary>
+        [Test]
+        public void MakeEveryoneTired_SetsEveryonesEnergyToThePlaceholderMeter()
+        {
+            using var core = new TempCoreContentCopy();
+            (Simulation simulation, MapModule map, BuildingsModule buildings, PeopleModule people) = BuildNewGame(core);
+            FoundKingdom(map, buildings, people);
+
+            foreach (PersonState person in people.People.Select(r => r.Value))
+            {
+                person.Energy = 100.0;
+            }
+
+            people.MakeEveryoneTired();
+
+            double expectedMeter = simulation.Settings.Get(PeopleModule.MakeEveryoneTiredMeterSettingId);
+            foreach (PersonState person in people.People.Select(r => r.Value))
+            {
+                Assert.AreEqual(expectedMeter, person.Energy);
+            }
+        }
+
+        /// <summary>R25: the "Set everyone's comfort to 20" cheat sets every current person's comfort to the placeholder meter value, immediately.</summary>
+        [Test]
+        public void MakeEveryoneLowComfort_SetsEveryonesComfortToThePlaceholderMeter()
+        {
+            using var core = new TempCoreContentCopy();
+            (Simulation simulation, MapModule map, BuildingsModule buildings, PeopleModule people) = BuildNewGame(core);
+            FoundKingdom(map, buildings, people);
+
+            foreach (PersonState person in people.People.Select(r => r.Value))
+            {
+                person.Comfort = 100.0;
+            }
+
+            people.MakeEveryoneLowComfort();
+
+            double expectedMeter = simulation.Settings.Get(PeopleModule.MakeEveryoneLowComfortMeterSettingId);
+            foreach (PersonState person in people.People.Select(r => r.Value))
+            {
+                Assert.AreEqual(expectedMeter, person.Comfort);
+            }
+        }
+
+        /// <summary>R25: every founder, the Monarch and every Commoner rolls a home want in range, and the same world seed gives every one of them the exact same rolls (time preference, home want, own/rent, rough sleeper).</summary>
+        [Test]
+        public void HomeAndSleepTraits_StayInRange_AndComeFromTheSeed()
+        {
+            using var core = new TempCoreContentCopy();
+            (Simulation simulationA, MapModule mapA, BuildingsModule buildingsA, PeopleModule peopleA) = BuildNewGame(core, seed: 777);
+            FoundKingdom(mapA, buildingsA, peopleA);
+
+            List<PersonState> peopleListA = peopleA.People.Select(r => r.Value).ToList();
+            Assert.Greater(peopleListA.Count, 0);
+            foreach (PersonState person in peopleListA)
+            {
+                Assert.That(person.HomeWant, Is.InRange(0.0, 100.0));
+            }
+
+            using var coreB = new TempCoreContentCopy();
+            (Simulation simulationB, MapModule mapB, BuildingsModule buildingsB, PeopleModule peopleB) = BuildNewGame(coreB, seed: 777);
+            FoundKingdom(mapB, buildingsB, peopleB);
+
+            List<PersonState> peopleListB = peopleB.People.Select(r => r.Value).ToList();
+            Assert.AreEqual(peopleListA.Count, peopleListB.Count);
+
+            for (int i = 0; i < peopleListA.Count; i++)
+            {
+                Assert.AreEqual(peopleListA[i].TimePreference, peopleListB[i].TimePreference);
+                Assert.AreEqual(peopleListA[i].HomeWant, peopleListB[i].HomeWant);
+                Assert.AreEqual(peopleListA[i].OwnOrRent, peopleListB[i].OwnOrRent);
+                Assert.AreEqual(peopleListA[i].RoughSleeper, peopleListB[i].RoughSleeper);
+            }
+        }
+
+        /// <summary>R25: starting energy follows the time preference - a night owl founded while inside their own sleep hours (10:00-18:00) starts sleepy (below the in-sleep-hours threshold), as if they'd woken at 18:00 the day before and been awake ever since.</summary>
+        [Test]
+        public void StartingEnergy_ForANightOwl_FoundedDuringTheirSleepHours_StartsBelowTheInHoursThreshold()
+        {
+            using var core = new TempCoreContentCopy();
+            (Simulation simulation, MapModule map, BuildingsModule buildings, PeopleModule people) = BuildNewGame(core);
+
+            simulation.Settings.Set(PeopleModule.NightOwlChanceSettingId, 1.0);
+
+            // A new game already starts at noon (SimulationBuilder.NewGameStartingTick) - inside a Night owl's 10:00-18:00 sleep window - so founding right away needs no extra stepping.
+            GameDate dateAtFounding = GameDate.FromTick(simulation.Clock.CurrentTick);
+            Assert.AreEqual(12, dateAtFounding.Hour, "Sanity check: a new game should already start at noon.");
+
+            FoundKingdom(map, buildings, people);
+
+            double inHoursThreshold = simulation.Settings.Get(PeopleModule.EnergySleepThresholdInHoursSettingId);
+            List<PersonState> founded = people.People.Select(r => r.Value).ToList();
+            Assert.Greater(founded.Count, 0);
+
+            foreach (PersonState person in founded)
+            {
+                Assert.AreEqual(TimePreference.NightOwl, person.TimePreference);
+                Assert.Less(person.Energy, inHoursThreshold);
+            }
+        }
+
+        /// <summary>R25: a sleeping action's duration is computed from the energy gap and the restore rate - ground sleep takes exactly twice as long as home sleep, for the same starting energy, since it restores at half speed.</summary>
+        [Test]
+        public void SleepDuration_ForTheSameEnergyGap_IsTwiceAsLongOnTheGround_AsAtHome()
+        {
+            using var core = new TempCoreContentCopy();
+            (Simulation simulation, MapModule map, BuildingsModule buildings, PeopleModule people) = BuildNewGame(core);
+            EntityId keepId = FoundKingdom(map, buildings, people);
+            RunUntilEveryoneHasLeftTheKeep(simulation, people);
+
+            EntityId founderId = people.People.First(r => r.Value.HomeBuildingId.HasValue).Key;
+            people.TryGetPerson(founderId, out PersonState founder);
+            EntityId commonerId = people.People.First(r => !r.Value.HomeBuildingId.HasValue).Key;
+            people.TryGetPerson(commonerId, out PersonState commoner);
+
+            // Pin both exactly where expected - the founder at home's door cell, the commoner a few cells from the keep (well within the ground-sleep radius) - rather than wherever R12's own idle wandering happened to leave them.
+            Assert.IsTrue(buildings.TryGetBuilding(founder.HomeBuildingId.Value, out BuildingState home));
+            Assert.IsTrue(buildings.TryGetBuilding(keepId, out BuildingState keep));
+            double cellSize = map.CellSizeMeters;
+            founder.WorldX = (home.DoorCell.X + 0.5) * cellSize;
+            founder.WorldZ = (home.DoorCell.Z + 0.5) * cellSize;
+            commoner.WorldX = (keep.DoorCell.X + 0.5) * cellSize;
+            commoner.WorldZ = (keep.DoorCell.Z - 2.5) * cellSize; // south of the door - the door sits on the footprint's south edge, so this clears the building immediately
+
+            // A fresh, already-ended Idle action, so the very next tick re-decides cleanly from exactly this pinned position - rather than possibly still mid-walk on a stale path toward wherever R12's own wandering was taking them.
+            long tick = simulation.Clock.CurrentTick;
+            founder.CurrentAction = new PersonAction { Kind = ActionKind.Idle, StartTick = tick, DurationTicks = 0, CurrentTickForProgress = tick };
+            commoner.CurrentAction = new PersonAction { Kind = ActionKind.Idle, StartTick = tick, DurationTicks = 0, CurrentTickForProgress = tick };
+
+            // Force both straight into Sleeping right where they stand, same as the "at zero energy" rule, so no walking or pathfinding is involved - only the computed duration is being checked.
+            founder.Energy = 0.0;
+            commoner.Energy = 0.0;
+            founder.Goal = PersonGoal.Sleeping;
+            commoner.Goal = PersonGoal.Sleeping;
+
+            RunUntilAllKindsChange(simulation, people, new List<EntityId> { founderId, commonerId }, ActionKind.Idle);
+
+            Assert.AreEqual(ActionKind.Sleeping, founder.CurrentAction.Kind);
+            Assert.AreEqual(ActionKind.Sleeping, commoner.CurrentAction.Kind);
+
+            long founderDuration = founder.CurrentAction.DurationTicks;
+            long commonerDuration = commoner.CurrentAction.DurationTicks;
+
+            Assert.Greater(founderDuration, 0);
+            Assert.AreEqual(founderDuration * 2, commonerDuration, 1, "Ground sleep should take exactly twice as long as home sleep, for the same energy gap.");
+        }
+
+        /// <summary>R25: comfort drains while homeless, scaling with home want - over the same stretch of time, a home want of 100 drains comfort twice as fast as a home want of 50.</summary>
+        [Test]
+        public void ComfortDrain_WhileHomeless_ScalesWithHomeWant()
+        {
+            using var core = new TempCoreContentCopy();
+            (Simulation simulation, MapModule map, BuildingsModule buildings, PeopleModule people) = BuildNewGame(core);
+            FoundKingdom(map, buildings, people);
+
+            List<EntityId> commonerIds = people.People.Where(r => !r.Value.HomeBuildingId.HasValue).Select(r => r.Key).Take(2).ToList();
+            Assert.AreEqual(2, commonerIds.Count, "Sanity check: at least two homeless Commoners are needed.");
+
+            people.TryGetPerson(commonerIds[0], out PersonState wantsHomeALot);
+            people.TryGetPerson(commonerIds[1], out PersonState wantsHomeHalfAsMuch);
+            wantsHomeALot.HomeWant = 100.0;
+            wantsHomeHalfAsMuch.HomeWant = 50.0;
+            wantsHomeALot.Comfort = 100.0;
+            wantsHomeHalfAsMuch.Comfort = 100.0;
+
+            // Keep both well out of every other need's way, so only the comfort drain is in play.
+            wantsHomeALot.Hunger = 100.0;
+            wantsHomeALot.Thirst = 100.0;
+            wantsHomeALot.Energy = 100.0;
+            wantsHomeHalfAsMuch.Hunger = 100.0;
+            wantsHomeHalfAsMuch.Thirst = 100.0;
+            wantsHomeHalfAsMuch.Energy = 100.0;
+
+            for (int i = 0; i < 500; i++)
+            {
+                simulation.Step();
+            }
+
+            double dropForHomeWant100 = 100.0 - wantsHomeALot.Comfort;
+            double dropForHomeWant50 = 100.0 - wantsHomeHalfAsMuch.Comfort;
+
+            Assert.Greater(dropForHomeWant100, 0.0, "Sanity check: comfort should actually have drained some.");
+            Assert.AreEqual(dropForHomeWant100, dropForHomeWant50 * 2.0, 0.001, "A home want of 100 should drain comfort twice as fast as a home want of 50.");
+        }
+
+        /// <summary>R25: a completed sleep changes comfort by the placeholder amount - up at home, down on the ground unless the sleeper is a rough sleeper.</summary>
+        [Test]
+        public void CompletedSleep_ChangesComfort_UpAtHome_DownOnTheGround_UnlessARoughSleeper()
+        {
+            using var core = new TempCoreContentCopy();
+            (Simulation simulation, MapModule map, BuildingsModule buildings, PeopleModule people) = BuildNewGame(core);
+            EntityId keepId = FoundKingdom(map, buildings, people);
+            RunUntilEveryoneHasLeftTheKeep(simulation, people);
+
+            EntityId founderId = people.People.First(r => r.Value.HomeBuildingId.HasValue).Key;
+            people.TryGetPerson(founderId, out PersonState founder);
+            List<EntityId> commonerIds = people.People.Where(r => !r.Value.HomeBuildingId.HasValue).Select(r => r.Key).Take(2).ToList();
+            people.TryGetPerson(commonerIds[0], out PersonState groundSleeper);
+            people.TryGetPerson(commonerIds[1], out PersonState roughSleeper);
+            groundSleeper.RoughSleeper = false; // forced regardless of this commoner's own roll, since the test means to check the non-rough-sleeper ground cost specifically
+            roughSleeper.RoughSleeper = true;
+
+            // Pin everyone's position deterministically - the founder exactly on their home's door cell (definitely "at home"), the two Commoners a few cells from the keep (definitely within the ground-sleep radius, and not inside any stockpile, since none exists here) - rather than wherever R12's own idle wandering happened to leave them.
+            Assert.IsTrue(buildings.TryGetBuilding(founder.HomeBuildingId.Value, out BuildingState home));
+            Assert.IsTrue(buildings.TryGetBuilding(keepId, out BuildingState keep));
+            double cellSize = map.CellSizeMeters;
+            founder.WorldX = (home.DoorCell.X + 0.5) * cellSize;
+            founder.WorldZ = (home.DoorCell.Z + 0.5) * cellSize;
+            // South of the door for both - the door sits on the footprint's south edge, so this clears the building immediately; offset in X keeps the two Commoners from sharing a cell.
+            groundSleeper.WorldX = (keep.DoorCell.X + 0.5) * cellSize;
+            groundSleeper.WorldZ = (keep.DoorCell.Z - 2.5) * cellSize;
+            roughSleeper.WorldX = (keep.DoorCell.X + 1.5) * cellSize;
+            roughSleeper.WorldZ = (keep.DoorCell.Z - 2.5) * cellSize;
+
+            // A fresh, already-ended Idle action for all three, so the very next tick re-decides cleanly from exactly these pinned positions.
+            long tick = simulation.Clock.CurrentTick;
+            founder.CurrentAction = new PersonAction { Kind = ActionKind.Idle, StartTick = tick, DurationTicks = 0, CurrentTickForProgress = tick };
+            groundSleeper.CurrentAction = new PersonAction { Kind = ActionKind.Idle, StartTick = tick, DurationTicks = 0, CurrentTickForProgress = tick };
+            roughSleeper.CurrentAction = new PersonAction { Kind = ActionKind.Idle, StartTick = tick, DurationTicks = 0, CurrentTickForProgress = tick };
+
+            // Nearly full energy, so the sleep completes within a handful of ticks - only the comfort delta on completion is being checked here, not how long sleep itself takes.
+            founder.Energy = 99.9;
+            groundSleeper.Energy = 99.9;
+            roughSleeper.Energy = 99.9;
+            founder.Comfort = 50.0;
+            groundSleeper.Comfort = 50.0;
+            roughSleeper.Comfort = 50.0;
+            founder.Goal = PersonGoal.Sleeping;
+            groundSleeper.Goal = PersonGoal.Sleeping;
+            roughSleeper.Goal = PersonGoal.Sleeping;
+
+            // One combined wait for all three, not sequential ones - all three are processed every tick, so waiting on them one at a time risks letting an earlier one's whole (short) sleep complete before a later one is ever checked as having started.
+            RunUntilAllKindsChange(simulation, people, new List<EntityId> { founderId, commonerIds[0], commonerIds[1] }, ActionKind.Idle);
+
+            double homeGain = simulation.Settings.Get(PeopleModule.HomeSleepComfortGainSettingId);
+            double groundCost = simulation.Settings.Get(PeopleModule.GroundSleepComfortCostSettingId);
+
+            RunUntilSleepCompletes(simulation, founder, 5000);
+            RunUntilSleepCompletes(simulation, groundSleeper, 5000);
+            RunUntilSleepCompletes(simulation, roughSleeper, 5000);
+
+            Assert.AreEqual(50.0 + homeGain, founder.Comfort, 0.01, "Sleeping at home should raise comfort by the placeholder amount.");
+            Assert.AreEqual(50.0 - groundCost, groundSleeper.Comfort, 0.01, "Sleeping on the ground should cost comfort, unless the sleeper is a rough sleeper.");
+            Assert.AreEqual(50.0, roughSleeper.Comfort, 0.01, "A rough sleeper should pay no comfort cost for sleeping on the ground.");
+        }
+
+        /// <summary>R25: whichever of hunger, thirst and energy is lowest is served first - three otherwise-idle Commoners, each with a different need the lowest, each end up with the matching goal.</summary>
+        [Test]
+        public void WhicheverNeedIsLowest_IsServedFirst()
+        {
+            using var core = new TempCoreContentCopy();
+            (Simulation simulation, MapModule map, BuildingsModule buildings, PeopleModule people) = BuildNewGame(core);
+            FoundKingdom(map, buildings, people);
+
+            List<EntityId> commonerIds = people.People.Where(r => !r.Value.HomeBuildingId.HasValue).Select(r => r.Key).Take(3).ToList();
+            Assert.AreEqual(3, commonerIds.Count, "Sanity check: at least three homeless Commoners are needed.");
+
+            people.TryGetPerson(commonerIds[0], out PersonState hungriest);
+            people.TryGetPerson(commonerIds[1], out PersonState thirstiest);
+            people.TryGetPerson(commonerIds[2], out PersonState sleepiest);
+
+            // Within every person's own sleep hours by default (founding starts at tick 0, hour 0, inside the Day preference's 22:00-06:00 window) so the (higher) in-hours sleep threshold of 75 is the one in play.
+            hungriest.Hunger = 10.0;
+            hungriest.Thirst = 40.0;
+            hungriest.Energy = 70.0;
+
+            thirstiest.Hunger = 40.0;
+            thirstiest.Thirst = 10.0;
+            thirstiest.Energy = 70.0;
+
+            sleepiest.Hunger = 40.0;
+            sleepiest.Thirst = 40.0;
+            sleepiest.Energy = 10.0;
+
+            // One combined wait, not three sequential ones - all three are processed every tick regardless of which one a helper is "watching", so waiting on them one at a time would let an earlier one finish its whole round trip (seek, arrive, satisfy, re-decide again) before its goal is ever actually checked.
+            RunUntilAllGoalsChange(simulation, people, commonerIds, PersonGoal.None);
+
+            Assert.AreEqual(PersonGoal.SeekingFood, hungriest.Goal);
+            Assert.AreEqual(PersonGoal.SeekingWater, thirstiest.Goal);
+            Assert.AreEqual(PersonGoal.Sleeping, sleepiest.Goal);
+        }
+
+        /// <summary>R25: a sleeper wakes early only if hunger or thirst reaches zero - thirst merely dropping below its own soft threshold never interrupts a sleep in progress.</summary>
+        [Test]
+        public void Sleeper_WakesEarly_OnlyWhenHungerOrThirstReachesZero()
+        {
+            using var core = new TempCoreContentCopy();
+            (Simulation simulation, MapModule map, BuildingsModule buildings, PeopleModule people) = BuildNewGame(core);
+            FoundKingdom(map, buildings, people);
+
+            EntityId commonerId = people.People.First(r => !r.Value.HomeBuildingId.HasValue).Key;
+            people.TryGetPerson(commonerId, out PersonState person);
+
+            person.Energy = 10.0;
+            person.Goal = PersonGoal.Sleeping;
+            RunOneDecisionCycle(simulation, people, commonerId);
+            Assert.AreEqual(ActionKind.Sleeping, person.CurrentAction.Kind, "Sanity check: should actually be sleeping now.");
+
+            person.Thirst = 5.0; // below the soft drink threshold, but not zero
+            for (int i = 0; i < 20; i++)
+            {
+                simulation.Step();
+            }
+
+            Assert.AreEqual(PersonGoal.Sleeping, person.Goal, "A soft (non-zero) thirst must never wake a sleeper early.");
+            Assert.AreEqual(ActionKind.Sleeping, person.CurrentAction.Kind);
+
+            person.Thirst = 0.0;
+            simulation.Step();
+
+            Assert.AreEqual(PersonGoal.SeekingWater, person.Goal, "Thirst reaching zero must wake a sleeper immediately.");
+        }
+
+        /// <summary>R25: a homeless sleeper's ground cell is always within the placeholder radius of the keep, and never inside a stockpile - even when a stockpile covers the cells nearest the keep's own door.</summary>
+        [Test]
+        public void HomelessSleeper_PicksAGroundCell_WithinRadiusOfTheKeep_NeverInsideAStockpile()
+        {
+            using var core = new TempCoreContentCopy();
+            IModule[] modules = ModuleCatalog.CreateModules();
+            (Simulation simulation, StartupReport _) = SimulationBuilder.Build(1, new[] { core.FolderPath }, modules, contentAssets: TempCoreContentCopy.LoadRealContentAssets());
+            var map = (MapModule)modules.First(m => m is MapModule);
+            var buildings = (BuildingsModule)modules.First(m => m is BuildingsModule);
+            var zones = (ZonesModule)modules.First(m => m is ZonesModule);
+            var people = (PeopleModule)modules.First(m => m is PeopleModule);
+
+            double centerX = map.WorldWidthMeters * 0.5;
+            double centerZ = map.WorldDepthMeters * 0.5;
+            EntityId keepId = buildings.PlaceBuilding(BuildingsModule.KeepContentId, centerX, centerZ, 12, 12);
+            Assert.IsTrue(buildings.TryGetBuilding(keepId, out BuildingState keep));
+
+            // Covers the keep's own door cell neighborhood, so the nearest free cells to the keep are deliberately unusable for ground sleep - the search must skip past it.
+            PlaceZone(zones, map, ZonesModule.StockpileTypeId, centerX, centerZ, 8, 8);
+
+            people.SpawnFoundersInside(keepId);
+
+            EntityId commonerId = people.People.First(r => !r.Value.HomeBuildingId.HasValue).Key;
+            people.TryGetPerson(commonerId, out PersonState person);
+
+            person.Energy = 10.0;
+            RunOneDecisionCycle(simulation, people, commonerId);
+
+            double radiusMeters = simulation.Settings.Get(PeopleModule.GroundSleepRadiusMetersSettingId);
+            CellCoord keepDoor = keep.DoorCell;
+
+            CellCoord targetCell = person.CurrentAction.Kind == ActionKind.Sleeping
+                ? map.WorldToCell(person.WorldX, person.WorldZ)
+                : person.CurrentAction.TargetCell;
+
+            Assert.IsFalse(zones.Zones.Any(z => z.Value.Cells.Contains(targetCell)), "The chosen ground sleep cell must never be inside a stockpile.");
+
+            double cellSize = map.CellSizeMeters;
+            double dx = (targetCell.X - keepDoor.X) * cellSize;
+            double dz = (targetCell.Z - keepDoor.Z) * cellSize;
+            double distance = System.Math.Sqrt(dx * dx + dz * dz);
+
+            Assert.LessOrEqual(distance, radiusMeters + cellSize, "The chosen ground sleep cell should be within the placeholder radius of the keep.");
+        }
+
+        /// <summary>Advances the simulation one tick at a time, up to a generous bound, until the given person's current action changes kind (the one decision cycle that follows their current Idle/Walk ending) - without relying on any particular Idle wait length.</summary>
+        private static void RunOneDecisionCycle(Simulation simulation, PeopleModule people, EntityId id)
+        {
+            people.TryGetPerson(id, out PersonState person);
+            ActionKind startingKind = person.CurrentAction?.Kind ?? ActionKind.Idle;
+            PersonGoal startingGoal = person.Goal;
+
+            for (int i = 0; i < 2000; i++)
+            {
+                simulation.Step();
+                if (person.CurrentAction.Kind != startingKind || person.Goal != startingGoal)
+                {
+                    return;
+                }
+            }
+        }
+
+        /// <summary>Advances the simulation one tick at a time, up to a generous bound, until every one of the given people's current action Kind has moved away from startingKind - checking all of them together on every tick, for the same reason as RunUntilAllGoalsChange.</summary>
+        private static void RunUntilAllKindsChange(Simulation simulation, PeopleModule people, List<EntityId> ids, ActionKind startingKind)
+        {
+            for (int i = 0; i < 2000; i++)
+            {
+                simulation.Step();
+
+                bool allChanged = true;
+                foreach (EntityId id in ids)
+                {
+                    people.TryGetPerson(id, out PersonState person);
+                    if (person.CurrentAction.Kind == startingKind)
+                    {
+                        allChanged = false;
+                        break;
+                    }
+                }
+
+                if (allChanged)
+                {
+                    return;
+                }
+            }
+        }
+
+        /// <summary>Advances the simulation one tick at a time, up to a generous bound, until every one of the given people's Goal has moved away from startingGoal - checking all of them together on every tick, so none of them can run its whole round trip (and re-decide again) before the others are even checked.</summary>
+        private static void RunUntilAllGoalsChange(Simulation simulation, PeopleModule people, List<EntityId> ids, PersonGoal startingGoal)
+        {
+            for (int i = 0; i < 2000; i++)
+            {
+                simulation.Step();
+
+                bool allChanged = true;
+                foreach (EntityId id in ids)
+                {
+                    people.TryGetPerson(id, out PersonState person);
+                    if (person.Goal == startingGoal)
+                    {
+                        allChanged = false;
+                        break;
+                    }
+                }
+
+                if (allChanged)
+                {
+                    return;
+                }
+            }
+        }
+
+        /// <summary>Advances the simulation until the given person's Sleeping action has completed (Energy reaches full, or the action kind changes), up to maxTicks.</summary>
+        private static void RunUntilSleepCompletes(Simulation simulation, PersonState person, int maxTicks)
+        {
+            for (int i = 0; i < maxTicks; i++)
+            {
+                if (person.CurrentAction.Kind != ActionKind.Sleeping)
+                {
+                    return;
+                }
+
+                simulation.Step();
+            }
+        }
+
+        #endregion
     }
 }

@@ -25,6 +25,8 @@ namespace TheEmptying.Presentation.DevTools
             people.AddButton("Spawn person at camera", SpawnAtCamera);
             people.AddButton("Remove selected person", RemoveSelected);
             people.AddButton("Make everyone thirsty", _peopleModule.MakeEveryoneThirsty);
+            people.AddButton("Make everyone tired", _peopleModule.MakeEveryoneTired);
+            people.AddButton("Set everyone's comfort to 20", _peopleModule.MakeEveryoneLowComfort);
         }
 
         private void SpawnAtCamera()

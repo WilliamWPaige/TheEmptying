@@ -358,7 +358,7 @@ namespace TheEmptying.Tests.EditMode.Modules
             CellCoord pieceA = map.WorldToCell(map.WorldWidthMeters * 0.5, map.WorldDepthMeters * 0.5);
             CellCoord pieceB = new CellCoord(pieceA.X + 50, pieceA.Z + 50); // far enough to never touch pieceA
 
-            EntityId id = zones.CreateZone(ZonesModule.LivingAreaTypeId, "Living Area Zone", "#8BC34A", new[] { pieceA, pieceB });
+            EntityId id = zones.CreateZone(ZonesModule.StockpileTypeId, "Stockpile Zone", "#3DA5D9", new[] { pieceA, pieceB }, ZonesModule.LayoutUniformId);
 
             Assert.IsTrue(zones.TryGetZone(id, out ZoneState zone));
             Assert.AreEqual(2, zone.Cells.Count);
@@ -820,6 +820,28 @@ namespace TheEmptying.Tests.EditMode.Modules
             Assert.IsNotNull(loadedSource.MoveOrder.HoldReason);
         }
 
+        /// <summary>R25: the Living Area zone type was removed; a zone of that type still sitting in an old save is dropped on load, not added to the table.</summary>
+        [Test]
+        public void SaveAndLoad_DropsAnOldSaveLivingAreaZone()
+        {
+            using var core = new TempCoreContentCopy();
+            (Simulation simulation, MapModule map, _, _, ZonesModule zones) = BuildNewGame(core);
+            EntityId stockpileId = zones.CreateZone(ZonesModule.StockpileTypeId, "Stockpile", "#3DA5D9", RectCells(map, map.WorldWidthMeters * 0.5, map.WorldDepthMeters * 0.5, 4, 4), ZonesModule.LayoutUniformId);
+            EntityId livingAreaId = zones.CreateZone("zone.living_area", "Old Living Area", "#8BC34A", RectCells(map, map.WorldWidthMeters * 0.3, map.WorldDepthMeters * 0.5, 4, 4));
+
+            using var stream = new MemoryStream();
+            GameSave.Save(simulation, new SaveHeaderInfo { KingdomName = "K", Population = 0 }, stream);
+            stream.Position = 0;
+
+            IModule[] loadedModules = ModuleCatalog.CreateModules();
+            GameSave.Load(stream, new[] { core.FolderPath }, loadedModules, contentAssets: TempCoreContentCopy.LoadRealContentAssets());
+            var loadedZones = (ZonesModule)loadedModules.First(m => m is ZonesModule);
+
+            Assert.AreEqual(1, loadedZones.Zones.Count(), "Only the stockpile should survive the load.");
+            Assert.IsTrue(loadedZones.TryGetZone(stockpileId, out _));
+            Assert.IsFalse(loadedZones.TryGetZone(livingAreaId, out _), "The old Living Area zone must be dropped, not loaded.");
+        }
+
         #endregion
 
         #region Save and load
@@ -835,9 +857,6 @@ namespace TheEmptying.Tests.EditMode.Modules
             zones.SetStoreOnly(stockpileId, "item.grub", true);
             zones.SetDontStore(stockpileId, "item.log", true);
 
-            HashSet<CellCoord> livingAreaCells = RectCells(map, map.WorldWidthMeters * 0.5 + 50, map.WorldDepthMeters * 0.5, 10, 8);
-            EntityId livingAreaId = zones.CreateZone(ZonesModule.LivingAreaTypeId, "My Living Area", "#8BC34A", livingAreaCells);
-
             using var stream = new MemoryStream();
             GameSave.Save(simulation, new SaveHeaderInfo { KingdomName = "K", Population = 0 }, stream);
             stream.Position = 0;
@@ -846,7 +865,7 @@ namespace TheEmptying.Tests.EditMode.Modules
             GameSave.Load(stream, new[] { core.FolderPath }, loadedModules, contentAssets: TempCoreContentCopy.LoadRealContentAssets());
             var loadedZones = (ZonesModule)loadedModules.First(m => m is ZonesModule);
 
-            Assert.AreEqual(2, loadedZones.Zones.Count());
+            Assert.AreEqual(1, loadedZones.Zones.Count());
 
             Assert.IsTrue(loadedZones.TryGetZone(stockpileId, out ZoneState stockpile));
             Assert.AreEqual(ZonesModule.StockpileTypeId, stockpile.ZoneTypeId);
@@ -864,12 +883,6 @@ namespace TheEmptying.Tests.EditMode.Modules
 
             (_, _, bool logDontStore) = loadedZones.GetStockpileItemInfo(stockpileId, "item.log");
             Assert.IsTrue(logDontStore);
-
-            Assert.IsTrue(loadedZones.TryGetZone(livingAreaId, out ZoneState livingArea));
-            Assert.AreEqual(ZonesModule.LivingAreaTypeId, livingArea.ZoneTypeId);
-            Assert.AreEqual("My Living Area", livingArea.Name);
-            Assert.AreEqual(livingAreaCells.Count, livingArea.Cells.Count);
-            CollectionAssert.AreEquivalent(livingAreaCells, livingArea.Cells);
         }
 
         [Test]
@@ -1101,7 +1114,7 @@ namespace TheEmptying.Tests.EditMode.Modules
             EntityId zoneId = zones.CreateZone(ZonesModule.StockpileTypeId, "Stockpile Zone", "#3DA5D9", cells, ZonesModule.LayoutUniformId);
             zones.TryAddItemToStockpile(zoneId, "item.grub", 10);
 
-            zones.ApplyZoneEdit(zoneId, "Renamed", "#112233", ZonesModule.LivingAreaTypeId, cells, ZonesModule.LayoutUniformId);
+            zones.ApplyZoneEdit(zoneId, "Renamed", "#112233", "zone.other", cells, ZonesModule.LayoutUniformId);
 
             Assert.IsTrue(zones.TryGetZone(zoneId, out ZoneState zone));
             Assert.AreEqual(ZonesModule.StockpileTypeId, zone.ZoneTypeId, "The type change should be blocked while the stockpile holds anything.");
@@ -1117,11 +1130,11 @@ namespace TheEmptying.Tests.EditMode.Modules
             HashSet<CellCoord> cells = RectCells(map, map.WorldWidthMeters * 0.5, map.WorldDepthMeters * 0.5, 4, 4);
             EntityId zoneId = zones.CreateZone(ZonesModule.StockpileTypeId, "Stockpile Zone", "#3DA5D9", cells, ZonesModule.LayoutUniformId);
 
-            zones.ApplyZoneEdit(zoneId, "Living Area Zone", "#8BC34A", ZonesModule.LivingAreaTypeId, cells, ZonesModule.LayoutUniformId);
+            zones.ApplyZoneEdit(zoneId, "Other Zone", "#8BC34A", "zone.other", cells, ZonesModule.LayoutUniformId);
 
             Assert.IsTrue(zones.TryGetZone(zoneId, out ZoneState zone));
-            Assert.AreEqual(ZonesModule.LivingAreaTypeId, zone.ZoneTypeId);
-            Assert.AreEqual(0, zone.Spots.Count, "A Living Area has no spots.");
+            Assert.AreEqual("zone.other", zone.ZoneTypeId);
+            Assert.AreEqual(0, zone.Spots.Count, "A non-stockpile zone has no spots.");
         }
 
         [Test]

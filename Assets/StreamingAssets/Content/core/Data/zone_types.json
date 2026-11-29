@@ -6,12 +6,6 @@
             "displayName": "Stockpile",
             "colorHex": "#3DA5D9",
             "description": "Where people drop off and pick up goods. Crown stockpiles pay for delivered base goods. Laid out in 2x2 m stack spots; each spot splits into quarters and can hold piles of several different items at once."
-        },
-        {
-            "id": "zone.living_area",
-            "displayName": "Living Area",
-            "colorHex": "#8BC34A",
-            "description": "Where idle people prefer to wander, instead of milling about anywhere nearby."
         }
     ]
 }

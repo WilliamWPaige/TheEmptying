@@ -21,15 +21,16 @@ namespace TheEmptying.Modules.People
     /// People (R7: entity and world position; R8: identity and stats; R10:
     /// actions, real-time walking, idle milling, thoughts and history;
     /// R11: nobody exists until the kingdom is founded, after which the 9
-    /// founders start inside the keep and come out one at a time; R12:
-    /// idle people prefer to wander inside a Living Area, if one exists
-    /// and they can path to it). Depends on Map (to find a free cell -
-    /// not on a tree, stone, mound or building, and not already held by
-    /// another person - to stand or walk a person on), Buildings (to
-    /// know which cells a building blocks, and to release people from one
-    /// at its door), Zones (to find a Living Area to wander inside) and
-    /// (R23) LooseItems (to drop a refused delivery and to pick loose
-    /// items back up as fair-game hauling work or hungry food).
+    /// founders start inside the keep and come out one at a time; R25:
+    /// time of day, energy/sleep and comfort, replacing R12's Living
+    /// Area wandering, which was removed). Depends on Map (to find a free
+    /// cell - not on a tree, stone, mound or building, and not already
+    /// held by another person - to stand or walk a person on), Buildings
+    /// (to know which cells a building blocks, to release people from one
+    /// at its door, and to find the keep for homeless ground-sleeping),
+    /// Zones (to avoid stockpile cells) and (R23) LooseItems (to drop a
+    /// refused delivery and to pick loose items back up as fair-game
+    /// hauling work or hungry food).
     /// </summary>
     public sealed class PeopleModule : IModule, ISaveableModule
     {
@@ -200,6 +201,66 @@ namespace TheEmptying.Modules.People
         /// <summary>R23: how long picking up a loose item takes at skill 20, in game minutes (TEMPORARY placeholder).</summary>
         public const string HaulingPickupTimeMasterMinutesSettingId = "setting.people.hauling_pickup_time_master_minutes";
 
+        /// <summary>R25: the chance, rolled once per person at creation, of being a Night owl instead of Day (TEMPORARY placeholder).</summary>
+        public const string NightOwlChanceSettingId = "setting.people.night_owl_chance";
+
+        /// <summary>R25: the chance, rolled once per person at creation, of preferring to own rather than rent a home (TEMPORARY placeholder).</summary>
+        public const string OwnPreferenceChanceSettingId = "setting.people.own_preference_chance";
+
+        /// <summary>R25: the chance, rolled once per person at creation, of being a rough sleeper (TEMPORARY placeholder).</summary>
+        public const string RoughSleeperChanceSettingId = "setting.people.rough_sleeper_chance";
+
+        /// <summary>R25: every person's starting comfort meter value (TEMPORARY placeholder).</summary>
+        public const string StartingComfortSettingId = "setting.people.starting_comfort";
+
+        /// <summary>R25: how many game days it takes a full person's energy meter to drain to zero while awake (TEMPORARY placeholder).</summary>
+        public const string EnergyDrainDaysSettingId = "setting.people.energy_drain_days";
+
+        /// <summary>R25: the hour (0-23) a Day-preference person's sleep window starts (TEMPORARY placeholder).</summary>
+        public const string DaySleepStartHourSettingId = "setting.people.day_sleep_start_hour";
+
+        /// <summary>R25: the hour (0-23) a Day-preference person's sleep window ends - their wake time (TEMPORARY placeholder).</summary>
+        public const string DaySleepEndHourSettingId = "setting.people.day_sleep_end_hour";
+
+        /// <summary>R25: the hour (0-23) a Night owl's sleep window starts (TEMPORARY placeholder).</summary>
+        public const string NightOwlSleepStartHourSettingId = "setting.people.night_owl_sleep_start_hour";
+
+        /// <summary>R25: the hour (0-23) a Night owl's sleep window ends - their wake time (TEMPORARY placeholder).</summary>
+        public const string NightOwlSleepEndHourSettingId = "setting.people.night_owl_sleep_end_hour";
+
+        /// <summary>R25: during a person's own sleep hours, they go to sleep once energy drops below this value (TEMPORARY placeholder).</summary>
+        public const string EnergySleepThresholdInHoursSettingId = "setting.people.energy_sleep_threshold_in_hours";
+
+        /// <summary>R25: outside a person's own sleep hours, they go to sleep once energy drops below this value (TEMPORARY placeholder).</summary>
+        public const string EnergySleepThresholdOutHoursSettingId = "setting.people.energy_sleep_threshold_out_hours";
+
+        /// <summary>R25: how many game hours a full sleep (empty to full energy) takes at a home; ground sleep restores at half this rate (TEMPORARY placeholder).</summary>
+        public const string FullSleepHoursSettingId = "setting.people.full_sleep_hours";
+
+        /// <summary>R25: a homeless person sleeps on a free, non-stockpile cell within this many meters of the keep (TEMPORARY placeholder).</summary>
+        public const string GroundSleepRadiusMetersSettingId = "setting.people.ground_sleep_radius_meters";
+
+        /// <summary>R25: for a homeless person with home want 100, how many game days comfort takes to drain from full to zero; scales down linearly with a lower home want (TEMPORARY placeholder).</summary>
+        public const string ComfortDrainDaysAtMaxHomeWantSettingId = "setting.people.comfort_drain_days_at_max_home_want";
+
+        /// <summary>R25: comfort lost per ground sleep, unless the sleeper is a rough sleeper (TEMPORARY placeholder).</summary>
+        public const string GroundSleepComfortCostSettingId = "setting.people.ground_sleep_comfort_cost";
+
+        /// <summary>R25: comfort gained per home sleep (TEMPORARY placeholder).</summary>
+        public const string HomeSleepComfortGainSettingId = "setting.people.home_sleep_comfort_gain";
+
+        /// <summary>R25: below this comfort value, timed work takes longer (TEMPORARY placeholder).</summary>
+        public const string ComfortWorkSlowdownThresholdSettingId = "setting.people.comfort_work_slowdown_threshold";
+
+        /// <summary>R25: below the work slowdown threshold, timed work takes this many times as long (TEMPORARY placeholder).</summary>
+        public const string ComfortWorkSlowdownMultiplierSettingId = "setting.people.comfort_work_slowdown_multiplier";
+
+        /// <summary>R25: the "Make everyone tired" cheat sets every energy meter to this value (TEMPORARY placeholder).</summary>
+        public const string MakeEveryoneTiredMeterSettingId = "setting.people.make_everyone_tired_meter";
+
+        /// <summary>R25: the "Set everyone's comfort to 20" cheat sets every comfort meter to this value (TEMPORARY placeholder).</summary>
+        public const string MakeEveryoneLowComfortMeterSettingId = "setting.people.make_everyone_low_comfort_meter";
+
         /// <summary>R13: the one resource kind hunger and foraging dig from, for now - not a setting, the design names grubs and grub mounds specifically.</summary>
         private const string GrubMoundResourceId = "resource.grub_mound";
 
@@ -221,6 +282,15 @@ namespace TheEmptying.Modules.People
 
         /// <summary>R17: thirst's own maximum - a fully-watered person.</summary>
         private const double FullThirst = 100.0;
+
+        /// <summary>R25: energy's own maximum - a fully rested person.</summary>
+        private const double FullEnergy = 100.0;
+
+        /// <summary>R25: comfort's own maximum.</summary>
+        private const double FullComfort = 100.0;
+
+        /// <summary>R25: old saves roll time preference, home want, own/rent and rough sleeper on load from this stream, kept separate from RollsStreamName (used only at founding) purely for isolation.</summary>
+        private const string LegacyHomeRollsStreamName = "people.legacy_home_rolls";
 
         /// <summary>R17: the one resource kind thirst drinks from - not a setting, the design names ponds specifically.</summary>
         private const string PondResourceId = "resource.pond";
@@ -278,7 +348,7 @@ namespace TheEmptying.Modules.People
         public string Id => ModuleId;
         public int Version => 1;
         public IReadOnlyList<string> Dependencies { get; } = new[] { MapModule.ModuleId, BuildingsModule.ModuleId, ZonesModule.ModuleId, PondsModule.ModuleId, LooseItemsModule.ModuleId };
-        public int SectionVersion => 10;
+        public int SectionVersion => 11;
 
         /// <summary>Every current person's Id and state, in ascending entity index order.</summary>
         public IEnumerable<KeyValuePair<EntityId, PersonState>> People => _people.Rows();
@@ -379,6 +449,7 @@ namespace TheEmptying.Modules.People
                 case ActionKind.Digging: return "action.digging";
                 case ActionKind.Gathering: return "action.gathering";
                 case ActionKind.Drinking: return "action.drinking";
+                case ActionKind.Sleeping: return "action.sleeping";
                 default: return "action.unknown";
             }
         }
@@ -389,6 +460,12 @@ namespace TheEmptying.Modules.People
         /// <summary>R17: the live thirst-drink-threshold value, for the info window's thirst bar color.</summary>
         public double ThirstDrinkThreshold => _settings.Get(ThirstDrinkThresholdSettingId);
 
+        /// <summary>R25: the live (outside-sleep-hours) energy-sleep-threshold value, for the info window's energy bar color - the lower of the two thresholds, used as a simple approximation since the real one depends on time of day and preference.</summary>
+        public double EnergySleepThresholdOutHours => _settings.Get(EnergySleepThresholdOutHoursSettingId);
+
+        /// <summary>R25: the live comfort-work-slowdown-threshold value, for the info window's comfort bar color.</summary>
+        public double ComfortWorkSlowdownThreshold => _settings.Get(ComfortWorkSlowdownThresholdSettingId);
+
         /// <summary>R17: the "Make everyone thirsty" cheat - sets every current person's thirst to the placeholder value, immediately.</summary>
         public void MakeEveryoneThirsty()
         {
@@ -396,6 +473,26 @@ namespace TheEmptying.Modules.People
             foreach (KeyValuePair<EntityId, PersonState> row in _people.Rows())
             {
                 row.Value.Thirst = meter;
+            }
+        }
+
+        /// <summary>R25: the "Make everyone tired" cheat - sets every current person's energy to the placeholder value, immediately.</summary>
+        public void MakeEveryoneTired()
+        {
+            double meter = _settings.Get(MakeEveryoneTiredMeterSettingId);
+            foreach (KeyValuePair<EntityId, PersonState> row in _people.Rows())
+            {
+                row.Value.Energy = meter;
+            }
+        }
+
+        /// <summary>R25: the "Set everyone's comfort to 20" cheat - sets every current person's comfort to the placeholder value, immediately.</summary>
+        public void MakeEveryoneLowComfort()
+        {
+            double meter = _settings.Get(MakeEveryoneLowComfortMeterSettingId);
+            foreach (KeyValuePair<EntityId, PersonState> row in _people.Rows())
+            {
+                row.Value.Comfort = meter;
             }
         }
 
@@ -682,6 +779,10 @@ namespace TheEmptying.Modules.People
             state.LikedSkillIds.AddRange(likes);
             state.DislikedSkillIds.AddRange(dislikes);
 
+            RollHomeAndSleepTraits(random, state);
+            state.Energy = ComputeStartingEnergy(state, _context.CurrentTick);
+            state.Comfort = _settings.Get(StartingComfortSettingId);
+
             if (isCommoner)
             {
                 int walletMin = (int)_settings.Get(CommonerWalletMinCopperSettingId);
@@ -716,6 +817,74 @@ namespace TheEmptying.Modules.People
             }
 
             return (likes, dislikes);
+        }
+
+        /// <summary>R25: rolls time preference, home want, own/rent preference and rough sleeper, in that order, from the given stream. Used both at creation (RollPerson) and, for an old save, once per person on load.</summary>
+        private void RollHomeAndSleepTraits(SimRandom random, PersonState state)
+        {
+            bool nightOwl = random.Chance((float)_settings.Get(NightOwlChanceSettingId));
+            state.TimePreference = nightOwl ? TimePreference.NightOwl : TimePreference.Day;
+
+            state.HomeWant = random.NextInt(0, 101);
+
+            bool preferOwn = random.Chance((float)_settings.Get(OwnPreferenceChanceSettingId));
+            state.OwnOrRent = preferOwn ? OwnOrRent.Own : OwnOrRent.Rent;
+
+            state.RoughSleeper = random.Chance((float)_settings.Get(RoughSleeperChanceSettingId));
+        }
+
+        /// <summary>R25: this time preference's (start, end) sleep hours, as settings.</summary>
+        private (int Start, int End) SleepHoursFor(TimePreference preference)
+        {
+            return preference == TimePreference.NightOwl
+                ? ((int)_settings.Get(NightOwlSleepStartHourSettingId), (int)_settings.Get(NightOwlSleepEndHourSettingId))
+                : ((int)_settings.Get(DaySleepStartHourSettingId), (int)_settings.Get(DaySleepEndHourSettingId));
+        }
+
+        /// <summary>Whether hourFraction (0-24, inclusive of fractional minutes) falls inside the [startHour, endHour) window, wrapping past midnight when startHour > endHour (e.g. 22 to 6).</summary>
+        private static bool IsHourWithinRange(double hourFraction, int startHour, int endHour)
+        {
+            if (startHour == endHour)
+            {
+                return false;
+            }
+
+            return startHour < endHour
+                ? hourFraction >= startHour && hourFraction < endHour
+                : hourFraction >= startHour || hourFraction < endHour;
+        }
+
+        /// <summary>R25: as if this person woke at their preferred wake time and has been awake (draining energy at the normal rate) ever since - so a night owl created mid-sleep-window starts sleepy.</summary>
+        private double ComputeStartingEnergy(PersonState state, long tick)
+        {
+            (int startHour, int endHour) = SleepHoursFor(state.TimePreference);
+            double wakeHour = endHour;
+
+            GameDate date = GameDate.FromTick(tick);
+            double currentHourFraction = date.Hour + date.Minute / 60.0;
+
+            double hoursAwake = currentHourFraction - wakeHour;
+            if (hoursAwake < 0)
+            {
+                hoursAwake += CalendarConstants.HoursPerDay;
+            }
+
+            double drainDays = _settings.Get(EnergyDrainDaysSettingId);
+            double hoursToEmpty = Math.Max(0.0001, drainDays * CalendarConstants.HoursPerDay);
+
+            double energy = FullEnergy - hoursAwake / hoursToEmpty * FullEnergy;
+            return Math.Max(0.0, Math.Min(FullEnergy, energy));
+        }
+
+        /// <summary>R25: during this person's own sleep hours, the (lower) in-hours threshold applies; otherwise the (higher) out-of-hours one.</summary>
+        private double SleepEnergyThreshold(PersonState person, long tick)
+        {
+            (int startHour, int endHour) = SleepHoursFor(person.TimePreference);
+            GameDate date = GameDate.FromTick(tick);
+            double currentHourFraction = date.Hour + date.Minute / 60.0;
+
+            bool inSleepHours = IsHourWithinRange(currentHourFraction, startHour, endHour);
+            return inSleepHours ? _settings.Get(EnergySleepThresholdInHoursSettingId) : _settings.Get(EnergySleepThresholdOutHoursSettingId);
         }
 
         private string PickName(SimRandom random, PersonSex sex)
@@ -954,14 +1123,18 @@ namespace TheEmptying.Modules.People
             {
                 ApplyHungerDrain(person);
                 ApplyThirstDrain(person);
+                ApplyEnergyDrain(person, action.Kind);
+                ApplyComfortDrain(person);
             }
 
             bool currentGoalIsFood = person.Goal == PersonGoal.SeekingFood || person.Goal == PersonGoal.ToppingUpHomeStash;
             bool currentGoalIsWater = person.Goal == PersonGoal.SeekingWater;
+            bool currentGoalIsSleep = person.Goal == PersonGoal.Sleeping;
             bool hungerCritical = person.Hunger <= 0.0 && !currentGoalIsFood;
             bool thirstCritical = person.Thirst <= 0.0 && !currentGoalIsWater;
+            bool energyCritical = person.Energy <= 0.0 && !currentGoalIsSleep;
 
-            if ((hungerCritical || thirstCritical) && action.Kind != ActionKind.InsideBuilding)
+            if ((hungerCritical || thirstCritical || energyCritical) && action.Kind != ActionKind.InsideBuilding)
             {
                 long interruptedDuration = tick - action.StartTick;
                 PushHistory(person, new PersonActionHistoryEntry(action.Kind, action.Thought, action.StartTick, interruptedDuration));
@@ -1074,20 +1247,15 @@ namespace TheEmptying.Modules.People
             PostActionPerformed(ActionKind.Idle);
         }
 
-        /// <summary>R12: while at least one Living Area exists, idle people prefer to wander inside the nearest one they can actually path to; with none (or none reachable), they wander nearby as before.</summary>
+        /// <summary>R12/R25: idle people mill around nearby (the Living Area zone that used to give them somewhere preferred to wander was removed in R25; housing zones will replace it later).</summary>
         private void StartWander(EntityId id, PersonState person, long tick)
         {
             SimRandom random = _randomService.GetStream(ActionsStreamName);
             double cellSize = _mapModule.CellSizeMeters;
             CellCoord current = _mapModule.WorldToCell(person.WorldX, person.WorldZ);
 
-            CellCoord? target = TryPickTargetInNearestReachableLivingArea(random, person, current, cellSize, id);
-
-            if (!target.HasValue)
-            {
-                double radiusMeters = _settings.Get(IdleWanderRadiusMetersSettingId);
-                target = TryPickWanderTarget(random, current, radiusMeters, cellSize, id);
-            }
+            double radiusMeters = _settings.Get(IdleWanderRadiusMetersSettingId);
+            CellCoord? target = TryPickWanderTarget(random, current, radiusMeters, cellSize, id);
 
             if (!target.HasValue)
             {
@@ -1096,38 +1264,6 @@ namespace TheEmptying.Modules.People
             }
 
             StartWalk(id, person, target.Value, "Nothing to do, stretching my legs.", tick);
-        }
-
-        private CellCoord? TryPickTargetInNearestReachableLivingArea(SimRandom random, PersonState person, CellCoord startCell, double cellSize, EntityId selfId)
-        {
-            List<ZoneState> livingAreas = _zonesModule.LivingAreas
-                .Select(r => r.Value)
-                .OrderBy(z => DistanceSquared(person.WorldX, person.WorldZ, z.CenterX, z.CenterZ))
-                .ToList();
-
-            if (livingAreas.Count == 0)
-            {
-                return null;
-            }
-
-            double maxDistanceMeters = _settings.Get(PathfindingMaxDistanceMetersSettingId);
-
-            foreach (ZoneState area in livingAreas)
-            {
-                CellCoord? candidate = TryPickCellInZone(random, area, cellSize, selfId);
-                if (!candidate.HasValue)
-                {
-                    continue;
-                }
-
-                List<CellCoord> path = CellPathFinder.FindPath(startCell, candidate.Value, maxDistanceMeters, cellSize, CellTraversalCost);
-                if (path != null && path.Count > 0)
-                {
-                    return candidate;
-                }
-            }
-
-            return null;
         }
 
         /// <summary>R20: the approach cell for a delivery of this item to this stockpile - next to the spot it would actually go to (ZonesModule.TryFindDeliverySpot), falling back to any free cell in the zone if that spot's approach cell is unavailable (occupied, reserved) or no spot can take it at all.</summary>
@@ -1260,6 +1396,55 @@ namespace TheEmptying.Modules.People
 
             double drainPerTick = FullThirst / (drainDays * CalendarConstants.TicksPerDay);
             person.Thirst = Math.Max(0.0, person.Thirst - drainPerTick);
+        }
+
+        /// <summary>R25: energy drains like hunger and thirst while awake; never drains while actually Sleeping (it's being restored instead - see ApplyActionCompletionEffects).</summary>
+        private void ApplyEnergyDrain(PersonState person, ActionKind actionKind)
+        {
+            if (actionKind == ActionKind.Sleeping)
+            {
+                return;
+            }
+
+            double drainDays = _settings.Get(EnergyDrainDaysSettingId);
+            if (drainDays <= 0)
+            {
+                return;
+            }
+
+            double drainPerTick = FullEnergy / (drainDays * CalendarConstants.TicksPerDay);
+            person.Energy = Math.Max(0.0, person.Energy - drainPerTick);
+        }
+
+        /// <summary>R25: comfort drains slowly while homeless, faster the higher this person's home want (0 home want never drains); unaffected by anything else here - the one-shot ground/home sleep deltas are applied separately, in ApplyActionCompletionEffects.</summary>
+        private void ApplyComfortDrain(PersonState person)
+        {
+            if (person.HomeBuildingId.HasValue)
+            {
+                return;
+            }
+
+            double drainDaysAtMaxWant = _settings.Get(ComfortDrainDaysAtMaxHomeWantSettingId);
+            if (drainDaysAtMaxWant <= 0)
+            {
+                return;
+            }
+
+            double drainPerTickAtMaxWant = FullComfort / (drainDaysAtMaxWant * CalendarConstants.TicksPerDay);
+            double drainPerTick = drainPerTickAtMaxWant * (person.HomeWant / 100.0);
+            person.Comfort = Math.Max(0.0, person.Comfort - drainPerTick);
+        }
+
+        /// <summary>R25: below the comfort work slowdown threshold, timed work (digging, gathering, hauling) takes longer.</summary>
+        private double ApplyComfortWorkSlowdown(double minutes, PersonState person)
+        {
+            double threshold = _settings.Get(ComfortWorkSlowdownThresholdSettingId);
+            if (person.Comfort >= threshold)
+            {
+                return minutes;
+            }
+
+            return minutes * _settings.Get(ComfortWorkSlowdownMultiplierSettingId);
         }
 
         private void GrantExperienceIfApplicable(PersonState person, PersonAction action, long durationTicks, long tick)
@@ -1411,6 +1596,25 @@ namespace TheEmptying.Modules.People
                 return;
             }
 
+            if (action.Kind == ActionKind.Sleeping)
+            {
+                CellCoord sleptAtCell = _mapModule.WorldToCell(person.WorldX, person.WorldZ);
+                bool sleptAtHome = IsAtHome(person, sleptAtCell);
+
+                person.Energy = FullEnergy;
+
+                if (sleptAtHome)
+                {
+                    person.Comfort = Math.Min(FullComfort, person.Comfort + _settings.Get(HomeSleepComfortGainSettingId));
+                }
+                else if (!person.RoughSleeper)
+                {
+                    person.Comfort = Math.Max(0.0, person.Comfort - _settings.Get(GroundSleepComfortCostSettingId));
+                }
+
+                return;
+            }
+
             if (action.Kind == ActionKind.Haul)
             {
                 if (person.MoveOrderSourceZoneId.HasValue)
@@ -1451,8 +1655,23 @@ namespace TheEmptying.Modules.People
             }
         }
 
-        /// <summary>R17: "whichever meter is lower first" - a tie (equal) favors food, same as always checking hunger first elsewhere in this file.</summary>
-        private static PersonGoal LowerMeterGoal(double hunger, double thirst) => hunger <= thirst ? PersonGoal.SeekingFood : PersonGoal.SeekingWater;
+        /// <summary>
+        /// R17/R25: "whichever need is lowest goes first" - pass
+        /// double.MaxValue for any need that isn't actually in play right
+        /// now (not critical, or not below its soft threshold), so it's
+        /// never picked. Ties favor food, then water, then sleep, the
+        /// same bias as always checking hunger first elsewhere in this
+        /// file.
+        /// </summary>
+        private static PersonGoal LowestNeedGoal(double hunger, double thirst, double energy)
+        {
+            if (hunger <= thirst && hunger <= energy)
+            {
+                return PersonGoal.SeekingFood;
+            }
+
+            return thirst <= energy ? PersonGoal.SeekingWater : PersonGoal.Sleeping;
+        }
 
         /// <summary>
         /// R13: re-decided from scratch every time an action ends (or
@@ -1464,30 +1683,36 @@ namespace TheEmptying.Modules.People
         {
             double eatThreshold = _settings.Get(HungerEatThresholdSettingId);
             double drinkThreshold = _settings.Get(ThirstDrinkThresholdSettingId);
+            double sleepThreshold = SleepEnergyThreshold(person, tick);
 
             bool currentGoalIsFood = person.Goal == PersonGoal.SeekingFood || person.Goal == PersonGoal.ToppingUpHomeStash;
             bool currentGoalIsWater = person.Goal == PersonGoal.SeekingWater;
+            bool currentGoalIsSleep = person.Goal == PersonGoal.Sleeping;
 
-            // Whichever meter is lower is served first - but a goal already under way keeps going (no thrashing) unless the OTHER need has become critical (0), which drops everything, the same as hunger at 0.
+            // Whichever need is lowest is served first - but a goal already under way keeps going (no thrashing) unless another need has become critical (0), which drops everything, the same as hunger at 0. Energy never reaches 0 while actually Sleeping (see ApplyEnergyDrain), so a sleeper is only ever dropped here by hunger or thirst.
             bool hungerIsCritical = person.Hunger <= 0.0 && !currentGoalIsFood;
             bool thirstIsCritical = person.Thirst <= 0.0 && !currentGoalIsWater;
+            bool energyIsCritical = person.Energy <= 0.0 && !currentGoalIsSleep;
 
-            if (hungerIsCritical || thirstIsCritical)
+            if (hungerIsCritical || thirstIsCritical || energyIsCritical)
             {
-                person.Goal = hungerIsCritical && thirstIsCritical
-                    ? LowerMeterGoal(person.Hunger, person.Thirst)
-                    : hungerIsCritical ? PersonGoal.SeekingFood : PersonGoal.SeekingWater;
+                person.Goal = LowestNeedGoal(
+                    hungerIsCritical ? person.Hunger : double.MaxValue,
+                    thirstIsCritical ? person.Thirst : double.MaxValue,
+                    energyIsCritical ? person.Energy : double.MaxValue);
             }
-            else if (!currentGoalIsFood && !currentGoalIsWater)
+            else if (!currentGoalIsFood && !currentGoalIsWater && !currentGoalIsSleep)
             {
                 bool hungry = person.Hunger < eatThreshold;
                 bool thirsty = person.Thirst < drinkThreshold;
+                bool sleepy = person.Energy < sleepThreshold;
 
-                if (hungry || thirsty)
+                if (hungry || thirsty || sleepy)
                 {
-                    person.Goal = hungry && thirsty
-                        ? LowerMeterGoal(person.Hunger, person.Thirst)
-                        : hungry ? PersonGoal.SeekingFood : PersonGoal.SeekingWater;
+                    person.Goal = LowestNeedGoal(
+                        hungry ? person.Hunger : double.MaxValue,
+                        thirsty ? person.Thirst : double.MaxValue,
+                        sleepy ? person.Energy : double.MaxValue);
                 }
             }
 
@@ -1515,6 +1740,10 @@ namespace TheEmptying.Modules.People
 
                 case PersonGoal.HaulingStockpileMove:
                     DecideHaulingStockpileMove(id, person, tick);
+                    return;
+
+                case PersonGoal.Sleeping:
+                    DecideSleeping(id, person, tick);
                     return;
 
                 default:
@@ -1729,6 +1958,65 @@ namespace TheEmptying.Modules.People
             string thought = parched ? "Parched - rushing to drink." : "Thirsty, going to drink.";
             LogDecision(person, $"heading to {approachCell} to drink - {thought}");
             StartWalk(id, person, approachCell, thought, tick);
+        }
+
+        /// <summary>
+        /// R25: sleep, at home (founders and the Monarch sleep in the
+        /// keep) or, with no home, on a free ground cell near the keep -
+        /// at zero energy, wherever they're already standing, no
+        /// matter what. Ends (DecideNextAction's own check) once energy
+        /// is full, or earlier if hunger or thirst reaches zero.
+        /// </summary>
+        private void DecideSleeping(EntityId id, PersonState person, long tick)
+        {
+            if (person.Energy >= FullEnergy)
+            {
+                LogDecision(person, "well rested - back to whatever comes next.");
+                person.Goal = PersonGoal.None;
+                DecideNextAction(id, person, tick);
+                return;
+            }
+
+            CellCoord currentCell = _mapModule.WorldToCell(person.WorldX, person.WorldZ);
+
+            if (person.Energy <= 0.0)
+            {
+                bool atHomeNow = IsAtHome(person, currentCell);
+                LogDecision(person, "out of energy - sleeping right where I am.");
+                StartSleepingAction(id, person, tick, atHomeNow ? "Sleeping." : "Sleeping rough.", atHomeNow);
+                return;
+            }
+
+            if (person.HomeBuildingId.HasValue && _buildingsModule.TryGetBuilding(person.HomeBuildingId.Value, out BuildingState home))
+            {
+                if (currentCell == home.DoorCell)
+                {
+                    LogDecision(person, "sleeping at home.");
+                    StartSleepingAction(id, person, tick, "Sleeping.", true);
+                    return;
+                }
+
+                LogDecision(person, $"walking home ({home.DoorCell}) to sleep.");
+                StartWalk(id, person, home.DoorCell, "Heading home to sleep.", tick);
+                return;
+            }
+
+            if (IsValidGroundSleepCell(currentCell))
+            {
+                LogDecision(person, "sleeping on the ground.");
+                StartSleepingAction(id, person, tick, "Sleeping rough.", false);
+                return;
+            }
+
+            if (TryFindGroundSleepCell(id, out CellCoord groundCell))
+            {
+                LogDecision(person, $"walking to {groundCell} to sleep on the ground.");
+                StartWalk(id, person, groundCell, "Off to sleep on the ground.", tick);
+                return;
+            }
+
+            LogDecision(person, "nowhere to sleep right now - waiting for a spot to free up.");
+            StartWaitingForSpot(id, person, tick);
         }
 
         private void DecideToppingUpHomeStash(EntityId id, PersonState person, long tick)
@@ -1977,6 +2265,7 @@ namespace TheEmptying.Modules.People
             double skilledMinutes = _settings.Get(HaulingPickupTimeSkilledMinutesSettingId);
             double masterMinutes = _settings.Get(HaulingPickupTimeMasterMinutesSettingId);
             double minutes = HarvestTimeBlend.BlendMinutes(skillLevel, unskilledMinutes, skilledMinutes, masterMinutes);
+            minutes = ApplyComfortWorkSlowdown(minutes, person);
             long durationTicks = Math.Max(1, (long)Math.Round(minutes * CalendarConstants.TicksPerMinute));
 
             person.CurrentAction = new PersonAction
@@ -2578,6 +2867,68 @@ namespace TheEmptying.Modules.People
                    && currentCell == building.DoorCell;
         }
 
+        /// <summary>R25: the keep's door cell, if it's been built yet (founding places exactly one).</summary>
+        private bool TryGetKeepDoorCell(out CellCoord doorCell)
+        {
+            foreach (KeyValuePair<EntityId, BuildingState> row in _buildingsModule.Buildings)
+            {
+                if (row.Value.ContentId == BuildingsModule.KeepContentId)
+                {
+                    doorCell = row.Value.DoorCell;
+                    return true;
+                }
+            }
+
+            doorCell = default;
+            return false;
+        }
+
+        /// <summary>R25: free to stand on, not inside a stockpile, and within the ground-sleep radius of the keep.</summary>
+        private bool IsValidGroundSleepCell(CellCoord cell)
+        {
+            if (!TryGetKeepDoorCell(out CellCoord keepDoor))
+            {
+                return false;
+            }
+
+            if (IsInsideAnyStockpile(cell))
+            {
+                return false;
+            }
+
+            double radiusMeters = _settings.Get(GroundSleepRadiusMetersSettingId);
+            return DistanceSquaredBetweenCells(cell, keepDoor) <= radiusMeters * radiusMeters;
+        }
+
+        /// <summary>R25: the nearest free, non-stockpile cell within the ground-sleep radius of the keep - an expanding ring search centered on the keep's door, same style as FindFreeCells.</summary>
+        private bool TryFindGroundSleepCell(EntityId selfId, out CellCoord cell)
+        {
+            cell = default;
+
+            if (!TryGetKeepDoorCell(out CellCoord keepDoor))
+            {
+                return false;
+            }
+
+            double radiusMeters = _settings.Get(GroundSleepRadiusMetersSettingId);
+            double cellSize = _mapModule.CellSizeMeters;
+            int radiusCells = Math.Max(1, (int)Math.Round(radiusMeters / cellSize));
+
+            for (int radius = 0; radius <= radiusCells; radius++)
+            {
+                foreach (CellCoord candidate in RingCells(keepDoor, radius))
+                {
+                    if (IsCellFreeForPerson(candidate, selfId) && IsValidGroundSleepCell(candidate))
+                    {
+                        cell = candidate;
+                        return true;
+                    }
+                }
+            }
+
+            return false;
+        }
+
         private bool IsInsideZone(CellCoord cell, EntityId zoneId)
         {
             return _zonesModule.TryGetZone(zoneId, out ZoneState zone) && zone.Cells.Contains(cell);
@@ -2655,6 +3006,32 @@ namespace TheEmptying.Modules.People
             PostActionPerformed(ActionKind.Drinking);
         }
 
+        /// <summary>R25: sleep's duration is computed once, here, from how much energy needs restoring at the current restore rate (full rate at home, half on the ground) - so the action simply runs out exactly when energy would reach full, mirroring a short fixed-duration action like Eating but sized to the actual gap.</summary>
+        private void StartSleepingAction(EntityId id, PersonState person, long tick, string thought, bool atHome)
+        {
+            double fullSleepHours = _settings.Get(FullSleepHoursSettingId);
+            double restoreRatePerHour = fullSleepHours > 0 ? FullEnergy / fullSleepHours : FullEnergy;
+            if (!atHome)
+            {
+                restoreRatePerHour *= 0.5;
+            }
+
+            double energyToRestore = Math.Max(0.0, FullEnergy - person.Energy);
+            double hoursNeeded = restoreRatePerHour > 0 ? energyToRestore / restoreRatePerHour : 0.0;
+            long durationTicks = Math.Max(1, (long)Math.Round(hoursNeeded * CalendarConstants.TicksPerHour));
+
+            person.CurrentAction = new PersonAction
+            {
+                Kind = ActionKind.Sleeping,
+                Thought = thought,
+                StartTick = tick,
+                DurationTicks = durationTicks,
+                CurrentTickForProgress = tick
+            };
+
+            PostActionPerformed(ActionKind.Sleeping);
+        }
+
         private void StartDiggingAction(EntityId id, PersonState person, long tick, string thought)
         {
             ResourceContent mound = GrubMoundResourceContent();
@@ -2663,6 +3040,7 @@ namespace TheEmptying.Modules.People
             double minutes = mound != null
                 ? HarvestTimeBlend.BlendMinutes(skillLevel, mound.HarvestTimeUnskilledMinutes, mound.HarvestTimeSkilledMinutes, mound.HarvestTimeMasterMinutes)
                 : 60.0;
+            minutes = ApplyComfortWorkSlowdown(minutes, person);
 
             long durationTicks = Math.Max(1, (long)Math.Round(minutes * CalendarConstants.TicksPerMinute));
 
@@ -2878,6 +3256,7 @@ namespace TheEmptying.Modules.People
         {
             int skillLevel = person.Skills.TryGetValue(ForagingSkillId, out int level) ? level : 1;
             double minutes = HarvestTimeBlend.BlendMinutes(skillLevel, info.UnskilledMinutes, info.SkilledMinutes, info.MasterMinutes);
+            minutes = ApplyComfortWorkSlowdown(minutes, person);
             long durationTicks = Math.Max(1, (long)Math.Round(minutes * CalendarConstants.TicksPerMinute));
 
             person.CurrentAction = new PersonAction
@@ -3193,6 +3572,12 @@ namespace TheEmptying.Modules.People
                 writer.WriteEntityId(state.HaulingLooseItemId ?? EntityId.None);
                 writer.WriteEntityId(state.MoveOrderSourceZoneId ?? EntityId.None);
                 writer.WriteBool(state.LastAteFromMound);
+                writer.WriteDouble(state.Energy);
+                writer.WriteDouble(state.Comfort);
+                writer.WriteInt((int)state.TimePreference);
+                writer.WriteDouble(state.HomeWant);
+                writer.WriteInt((int)state.OwnOrRent);
+                writer.WriteBool(state.RoughSleeper);
                 writer.WriteStringList(state.LikedSkillIds);
                 writer.WriteStringList(state.DislikedSkillIds);
                 WriteStringDoubleMap(writer, state.SkillExperienceHours);
@@ -3272,6 +3657,25 @@ namespace TheEmptying.Modules.People
                 }
 
                 state.LastAteFromMound = reader.ReadBool();
+
+                if (savedVersion >= 11)
+                {
+                    state.Energy = reader.ReadDouble();
+                    state.Comfort = reader.ReadDouble();
+                    state.TimePreference = (TimePreference)reader.ReadInt();
+                    state.HomeWant = reader.ReadDouble();
+                    state.OwnOrRent = (OwnOrRent)reader.ReadInt();
+                    state.RoughSleeper = reader.ReadBool();
+                }
+                else
+                {
+                    // R25: an old save never rolled these - roll them now, from the world seed, and set energy/comfort as if this person had just been created.
+                    SimRandom legacyRandom = _randomService.GetStream(LegacyHomeRollsStreamName);
+                    RollHomeAndSleepTraits(legacyRandom, state);
+                    state.Energy = ComputeStartingEnergy(state, _context.CurrentTick);
+                    state.Comfort = _settings.Get(StartingComfortSettingId);
+                }
+
                 state.LikedSkillIds.AddRange(reader.ReadStringList());
                 state.DislikedSkillIds.AddRange(reader.ReadStringList());
                 foreach (KeyValuePair<string, double> kvp in ReadStringDoubleMap(reader))

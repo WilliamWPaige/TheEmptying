@@ -28,6 +28,9 @@ namespace TheEmptying.Modules.People
         HaulingLooseItem,
 
         /// <summary>R24: work, chosen while not hungry/thirsty, in preference to gathering (and compared against HaulingLooseItem work, nearest first): walk to an active Move order's source, take up to carry amount of one item the target accepts, then hand off to ForagingForStockpile (its delivery target preset to the order's target) to deliver it.</summary>
-        HaulingStockpileMove
+        HaulingStockpileMove,
+
+        /// <summary>R25: sleepy (energy below the current sleep threshold, or at zero): walking to a sleep location (home, or - with no home - a free ground cell near the keep) and sleeping until energy is full. Whichever of hunger, thirst and energy is lowest is served first; only hunger or thirst reaching zero wakes a sleeper early.</summary>
+        Sleeping
     }
 }

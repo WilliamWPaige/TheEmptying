@@ -35,6 +35,11 @@
             "id": "action.drinking",
             "displayName": "Drink",
             "description": "Drinking at a pond's edge to satisfy thirst."
+        },
+        {
+            "id": "action.sleeping",
+            "displayName": "Sleep",
+            "description": "Sleeping, at home or on the ground, to restore energy."
         }
     ]
 }

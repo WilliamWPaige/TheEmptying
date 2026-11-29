@@ -3,9 +3,10 @@ using Newtonsoft.Json;
 namespace TheEmptying.Core.Content
 {
     /// <summary>
-    /// R12: a kind of zone the player can draw. For now there are two:
-    /// Stockpile and Living Area. ColorHex drives the drawn fill/outline
-    /// color, a different one per type.
+    /// R12: a kind of zone the player can draw. For now there is one:
+    /// Stockpile (R25: the Living Area zone type was removed; housing
+    /// zones will replace it later). ColorHex drives the drawn
+    /// fill/outline color, a different one per type.
     /// </summary>
     public sealed class ZoneTypeDefinition : ContentDefinition
     {

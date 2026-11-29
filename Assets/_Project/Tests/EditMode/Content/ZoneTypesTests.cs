@@ -9,7 +9,7 @@ using TheEmptying.Tests.EditMode.Startup;
 
 namespace TheEmptying.Tests.EditMode.Content
 {
-    /// <summary>R12: the shipped zone types (zone_types.json) load and validate - for now exactly Stockpile and Living Area, each with a non-empty display name and a valid color.</summary>
+    /// <summary>R12/R25: the shipped zone types (zone_types.json) load and validate - for now exactly Stockpile (Living Area was removed in R25), each with a non-empty display name and a valid color.</summary>
     public class ZoneTypesTests
     {
         private static ContentDatabase LoadRealContent()
@@ -21,16 +21,15 @@ namespace TheEmptying.Tests.EditMode.Content
         }
 
         [Test]
-        public void ZoneTypes_LoadsExactlyStockpileAndLivingArea()
+        public void ZoneTypes_LoadsExactlyStockpile()
         {
             ContentDatabase content = LoadRealContent();
             List<ZoneTypeDefinition> zoneTypes = BuiltInContentTypes.ZoneTypes(content);
 
-            CollectionAssert.AreEquivalent(new[] { "zone.stockpile", "zone.living_area" }, zoneTypes.ConvertAll(z => z.Id));
+            CollectionAssert.AreEquivalent(new[] { "zone.stockpile" }, zoneTypes.ConvertAll(z => z.Id));
         }
 
         [TestCase("zone.stockpile", "#3DA5D9")]
-        [TestCase("zone.living_area", "#8BC34A")]
         public void ZoneTypes_HaveTheExpectedColorAndANonEmptyDisplayName(string id, string expectedColorHex)
         {
             ContentDatabase content = LoadRealContent();
@@ -44,7 +43,6 @@ namespace TheEmptying.Tests.EditMode.Content
 
         /// <summary>R15b: each zone type's description loads from the shipped content, for the Discoveries window's Zones tab.</summary>
         [TestCase("zone.stockpile")]
-        [TestCase("zone.living_area")]
         public void ZoneTypes_HaveANonEmptyDescription(string id)
         {
             ContentDatabase content = LoadRealContent();
