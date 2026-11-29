@@ -141,9 +141,10 @@ namespace TheEmptying.Presentation.People
                 PersonState person = row.Value;
                 seen.Add(id);
 
-                if (person.CurrentAction != null && person.CurrentAction.Kind == ActionKind.InsideBuilding)
+                if (person.CurrentAction != null &&
+                    (person.CurrentAction.Kind == ActionKind.InsideBuilding || person.CurrentAction.Kind == ActionKind.SleepingInside))
                 {
-                    // R11: waiting inside a building - not drawn, regardless of chunk state.
+                    // R11/R26a: waiting, or asleep, inside a building - not drawn, regardless of chunk state.
                     HideInstance(id);
                     continue;
                 }

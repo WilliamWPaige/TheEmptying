@@ -419,6 +419,7 @@ namespace TheEmptying.Presentation.Selection
                 case ActionKind.Drinking: return "Drinking";
                 case ActionKind.Haul: return "Hauling";
                 case ActionKind.Sleeping: return "Sleeping";
+                case ActionKind.SleepingInside: return "Sleeping";
                 default: return "Idle";
             }
         }

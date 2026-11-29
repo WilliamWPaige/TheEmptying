@@ -483,6 +483,7 @@ namespace TheEmptying.Modules.People
                 case ActionKind.Gathering: return "action.gathering";
                 case ActionKind.Drinking: return "action.drinking";
                 case ActionKind.Sleeping: return "action.sleeping";
+                case ActionKind.SleepingInside: return "action.sleeping";
                 default: return "action.unknown";
             }
         }
@@ -1176,6 +1177,12 @@ namespace TheEmptying.Modules.People
                 }
             }
 
+            if (action.Kind == ActionKind.SleepingInside)
+            {
+                ProcessSleepingInside(id, person, action, tick);
+                return;
+            }
+
             if (action.Kind != ActionKind.InsideBuilding)
             {
                 ApplyHungerDrain(person);
@@ -1230,6 +1237,55 @@ namespace TheEmptying.Modules.People
             PushHistory(person, new PersonActionHistoryEntry(action.Kind, action.Thought, action.StartTick, duration));
             GrantExperienceIfApplicable(person, action, duration, tick);
             ApplyActionCompletionEffects(person, action);
+
+            DecideNextAction(id, person, tick);
+        }
+
+        /// <summary>
+        /// R26a: home sleep's own tick handling - hunger and thirst still
+        /// drain (and can wake a sleeper early, exactly like ground sleep);
+        /// energy is restored, not drained, on completion rather than
+        /// per-tick. Once resting is over (the duration's up, or hunger or
+        /// thirst hit zero), the sleeper doesn't just step out - they wait,
+        /// still inside, until the door is actually free, then appear
+        /// there and continue, so two people never share it. Tried again
+        /// next tick if the door isn't free yet.
+        /// </summary>
+        private void ProcessSleepingInside(EntityId id, PersonState person, PersonAction action, long tick)
+        {
+            ApplyHungerDrain(person);
+            ApplyThirstDrain(person);
+            action.CurrentTickForProgress = tick;
+
+            bool restDone = action.HasEnded;
+            bool mustWakeEarly = person.Hunger <= 0.0 || person.Thirst <= 0.0;
+
+            if (!restDone && !mustWakeEarly)
+            {
+                return;
+            }
+
+            if (!person.HomeBuildingId.HasValue ||
+                !_buildingsModule.TryGetBuilding(person.HomeBuildingId.Value, out BuildingState home) ||
+                !IsCellFreeForPerson(home.DoorCell, id))
+            {
+                return;
+            }
+
+            long duration = tick - action.StartTick;
+            PushHistory(person, new PersonActionHistoryEntry(action.Kind, action.Thought, action.StartTick, duration));
+            GrantExperienceIfApplicable(person, action, duration, tick);
+
+            _reservedCells[home.DoorCell] = id;
+            person.ReservedCell = home.DoorCell;
+            double cellSize = _mapModule.CellSizeMeters;
+            person.WorldX = (home.DoorCell.X + 0.5) * cellSize;
+            person.WorldZ = (home.DoorCell.Z + 0.5) * cellSize;
+
+            if (restDone)
+            {
+                ApplyActionCompletionEffects(person, action);
+            }
 
             DecideNextAction(id, person, tick);
         }
@@ -1670,20 +1726,21 @@ namespace TheEmptying.Modules.People
 
             if (action.Kind == ActionKind.Sleeping)
             {
-                CellCoord sleptAtCell = _mapModule.WorldToCell(person.WorldX, person.WorldZ);
-                bool sleptAtHome = IsAtHome(person, sleptAtCell);
-
+                // R26a: ground sleep only now - home sleep (SleepingInside, below) never reaches this branch.
                 person.Energy = FullEnergy;
 
-                if (sleptAtHome)
-                {
-                    person.Comfort = Math.Min(FullComfort, person.Comfort + _settings.Get(HomeSleepComfortGainSettingId));
-                }
-                else if (!person.RoughSleeper)
+                if (!person.RoughSleeper)
                 {
                     person.Comfort = Math.Max(0.0, person.Comfort - _settings.Get(GroundSleepComfortCostSettingId));
                 }
 
+                return;
+            }
+
+            if (action.Kind == ActionKind.SleepingInside)
+            {
+                person.Energy = FullEnergy;
+                person.Comfort = Math.Min(FullComfort, person.Comfort + _settings.Get(HomeSleepComfortGainSettingId));
                 return;
             }
 
@@ -2046,11 +2103,13 @@ namespace TheEmptying.Modules.People
         }
 
         /// <summary>
-        /// R25: sleep, at home (founders and the Monarch sleep in the
-        /// keep) or, with no home, on a free ground cell near the keep -
-        /// at zero energy, wherever they're already standing, no
-        /// matter what. Ends (DecideNextAction's own check) once energy
-        /// is full, or earlier if hunger or thirst reaches zero.
+        /// R25/R26a: sleep, at home (founders and the Monarch sleep
+        /// inside the keep - never on its door) or, with no home, on a
+        /// free ground cell near the keep - at zero energy, wherever
+        /// they're already standing, no matter what (unless that's
+        /// exactly the home door, which still goes inside rather than
+        /// stopping there). Ends once energy is full, or earlier if
+        /// hunger or thirst reaches zero.
         /// </summary>
         private void DecideSleeping(EntityId id, PersonState person, long tick)
         {
@@ -2063,21 +2122,30 @@ namespace TheEmptying.Modules.People
             }
 
             CellCoord currentCell = _mapModule.WorldToCell(person.WorldX, person.WorldZ);
+            bool atHomeNow = IsAtHome(person, currentCell);
 
             if (person.Energy <= 0.0)
             {
-                bool atHomeNow = IsAtHome(person, currentCell);
-                LogDecision(person, "out of energy - sleeping right where I am.");
-                StartSleepingAction(id, person, tick, atHomeNow ? "Sleeping." : "Sleeping rough.", atHomeNow);
+                if (atHomeNow)
+                {
+                    LogDecision(person, "out of energy - heading inside to sleep.");
+                    StartSleepingInsideAction(id, person, tick);
+                }
+                else
+                {
+                    LogDecision(person, "out of energy - sleeping right where I am.");
+                    StartSleepingAction(id, person, tick, "Sleeping rough.");
+                }
+
                 return;
             }
 
             if (person.HomeBuildingId.HasValue && _buildingsModule.TryGetBuilding(person.HomeBuildingId.Value, out BuildingState home))
             {
-                if (currentCell == home.DoorCell)
+                if (atHomeNow)
                 {
-                    LogDecision(person, "sleeping at home.");
-                    StartSleepingAction(id, person, tick, "Sleeping.", true);
+                    LogDecision(person, "heading inside to sleep.");
+                    StartSleepingInsideAction(id, person, tick);
                     return;
                 }
 
@@ -2089,7 +2157,7 @@ namespace TheEmptying.Modules.People
             if (IsValidGroundSleepCell(currentCell))
             {
                 LogDecision(person, "sleeping on the ground.");
-                StartSleepingAction(id, person, tick, "Sleeping rough.", false);
+                StartSleepingAction(id, person, tick, "Sleeping rough.");
                 return;
             }
 
@@ -3413,15 +3481,11 @@ namespace TheEmptying.Modules.People
             PostActionPerformed(ActionKind.Drinking);
         }
 
-        /// <summary>R25: sleep's duration is computed once, here, from how much energy needs restoring at the current restore rate (full rate at home, half on the ground) - so the action simply runs out exactly when energy would reach full, mirroring a short fixed-duration action like Eating but sized to the actual gap.</summary>
-        private void StartSleepingAction(EntityId id, PersonState person, long tick, string thought, bool atHome)
+        /// <summary>R25/R26a: ground sleep only now (home sleep is StartSleepingInsideAction, below) - duration is computed once, here, from how much energy needs restoring at the ground (half-speed) restore rate, so the action simply runs out exactly when energy would reach full, mirroring a short fixed-duration action like Eating but sized to the actual gap.</summary>
+        private void StartSleepingAction(EntityId id, PersonState person, long tick, string thought)
         {
             double fullSleepHours = _settings.Get(FullSleepHoursSettingId);
-            double restoreRatePerHour = fullSleepHours > 0 ? FullEnergy / fullSleepHours : FullEnergy;
-            if (!atHome)
-            {
-                restoreRatePerHour *= 0.5;
-            }
+            double restoreRatePerHour = (fullSleepHours > 0 ? FullEnergy / fullSleepHours : FullEnergy) * 0.5;
 
             double energyToRestore = Math.Max(0.0, FullEnergy - person.Energy);
             double hoursNeeded = restoreRatePerHour > 0 ? energyToRestore / restoreRatePerHour : 0.0;
@@ -3437,6 +3501,42 @@ namespace TheEmptying.Modules.People
             };
 
             PostActionPerformed(ActionKind.Sleeping);
+        }
+
+        /// <summary>
+        /// R26a: home sleep - inside the building, not drawn, holding no
+        /// cell (released here, exactly like a founder waiting inside at
+        /// founding), so the door stays free for everyone else the whole
+        /// time they're asleep. Duration is computed the same way as
+        /// ground sleep, but at the full (at-home) restore rate.
+        /// ProcessSleepingInside brings them back out through the door,
+        /// once sleep is over and the door is actually free.
+        /// </summary>
+        private void StartSleepingInsideAction(EntityId id, PersonState person, long tick)
+        {
+            _buildingsModule.TryGetBuilding(person.HomeBuildingId.Value, out BuildingState home);
+
+            double fullSleepHours = _settings.Get(FullSleepHoursSettingId);
+            double restoreRatePerHour = fullSleepHours > 0 ? FullEnergy / fullSleepHours : FullEnergy;
+
+            double energyToRestore = Math.Max(0.0, FullEnergy - person.Energy);
+            double hoursNeeded = restoreRatePerHour > 0 ? energyToRestore / restoreRatePerHour : 0.0;
+            long durationTicks = Math.Max(1, (long)Math.Round(hoursNeeded * CalendarConstants.TicksPerHour));
+
+            _reservedCells.Remove(person.ReservedCell);
+            person.ReservedCell = home.DoorCell;
+
+            person.CurrentAction = new PersonAction
+            {
+                Kind = ActionKind.SleepingInside,
+                Thought = "Sleeping.",
+                StartTick = tick,
+                DurationTicks = durationTicks,
+                BuildingId = person.HomeBuildingId.Value,
+                CurrentTickForProgress = tick
+            };
+
+            PostActionPerformed(ActionKind.SleepingInside);
         }
 
         private void StartDiggingAction(EntityId id, PersonState person, long tick, string thought)
@@ -4114,8 +4214,8 @@ namespace TheEmptying.Modules.People
 
                 _people.Add(id, state);
 
-                // A person waiting InsideBuilding holds no real reservation (see SpawnFoundersInside) - several of them share the same ReservedCell (the door), so registering it here for every one of them would hand the door's reservation to whichever was read last, blocking everyone else from ever coming out.
-                if (state.CurrentAction.Kind != ActionKind.InsideBuilding)
+                // A person waiting InsideBuilding, or asleep SleepingInside, holds no real reservation (see SpawnFoundersInside / StartSleepingInsideAction) - several of them can share the same ReservedCell (the door), so registering it here for every one of them would hand the door's reservation to whichever was read last, blocking everyone else from ever coming out.
+                if (state.CurrentAction.Kind != ActionKind.InsideBuilding && state.CurrentAction.Kind != ActionKind.SleepingInside)
                 {
                     _reservedCells[reservedCell] = id;
                 }

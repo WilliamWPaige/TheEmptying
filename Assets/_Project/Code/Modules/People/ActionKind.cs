@@ -29,7 +29,10 @@ namespace TheEmptying.Modules.People
         /// <summary>R23: picking up a loose item pile off the ground - duration is a placeholder time blended by Hauling skill (DurationTicks, like Digging). Grants experience in SkillId.</summary>
         Haul,
 
-        /// <summary>R25: sleeping, at home or on the ground - duration is computed once at start from how much energy needs restoring at the current restore rate (DurationTicks, like Eating). Restores energy to full on completion; never interrupted except by hunger or thirst reaching zero.</summary>
-        Sleeping
+        /// <summary>R25/R26a: sleeping on the ground (homeless, or caught away from home at zero energy) - duration is computed once at start from how much energy needs restoring at the (half-speed, ground) restore rate (DurationTicks, like Eating). Restores energy to full on completion; never interrupted except by hunger or thirst reaching zero.</summary>
+        Sleeping,
+
+        /// <summary>R26a: sleeping at home, inside the building - not drawn and holding no cell, so the door stays free the whole time (same convention as InsideBuilding). Duration is computed the same way as Sleeping, at the full (at-home) restore rate; unlike InsideBuilding, ends on its own (or early, on hunger or thirst reaching zero) and then waits for the door to be free before stepping back out through it.</summary>
+        SleepingInside
     }
 }

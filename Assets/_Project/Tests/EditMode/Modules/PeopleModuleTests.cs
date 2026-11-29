@@ -88,8 +88,7 @@ namespace TheEmptying.Tests.EditMode.Modules
         }
 
         /// <summary>Steps the simulation until nobody is left waiting inside a building, or maxTicks is reached.</summary>
-        /// <summary>R26: 20000 (not 5000) - someone released right at the door may immediately need a full sleep there (up to ~8 game hours, ~4800 ticks) before wandering off and freeing it for the next person waiting inside.</summary>
-        private static void RunUntilEveryoneHasLeftTheKeep(Simulation simulation, PeopleModule people, int maxTicks = 20000)
+        private static void RunUntilEveryoneHasLeftTheKeep(Simulation simulation, PeopleModule people, int maxTicks = 5000)
         {
             for (int i = 0; i < maxTicks; i++)
             {
@@ -181,7 +180,10 @@ namespace TheEmptying.Tests.EditMode.Modules
             {
                 simulation.Step();
 
-                List<CellCoord> reserved = people.People.Select(row => row.Value.ReservedCell).ToList();
+                // R26a: a home sleeper nominally "reserves" their home's door cell while asleep inside, same as InsideBuilding - several can share that value without it being a real collision, so both are excluded here.
+                List<CellCoord> reserved = people.People
+                    .Where(row => row.Value.CurrentAction.Kind != ActionKind.InsideBuilding && row.Value.CurrentAction.Kind != ActionKind.SleepingInside)
+                    .Select(row => row.Value.ReservedCell).ToList();
                 for (int a = 0; a < reserved.Count; a++)
                 {
                     for (int b = a + 1; b < reserved.Count; b++)
@@ -856,7 +858,7 @@ namespace TheEmptying.Tests.EditMode.Modules
 
                 List<CellCoord> reservedCells = people.People
                     .Select(r => r.Value)
-                    .Where(p => p.CurrentAction.Kind != ActionKind.InsideBuilding)
+                    .Where(p => p.CurrentAction.Kind != ActionKind.InsideBuilding && p.CurrentAction.Kind != ActionKind.SleepingInside)
                     .Select(p => p.ReservedCell)
                     .ToList();
 
@@ -1315,6 +1317,13 @@ namespace TheEmptying.Tests.EditMode.Modules
 
             EntityId firstId = people.People.First().Key;
             people.TryGetPerson(firstId, out PersonState person);
+
+            // A fresh, already-ended Idle action, so the very next tick re-decides cleanly now that the pond is dry - rather than possibly finishing a drink already in progress at the very pond this test just dried out from under them. Full hunger and energy keep this about thirst only - otherwise a home sleep could delay the water-seeking decision long enough for the "dry" pond to refill in the meantime, which isn't what this test means to check.
+            long resetTick = simulation.Clock.CurrentTick;
+            person.CurrentAction = new PersonAction { Kind = ActionKind.Idle, StartTick = resetTick, DurationTicks = 0, CurrentTickForProgress = resetTick };
+            person.TargetPondId = null;
+            person.Hunger = 100.0;
+            person.Energy = 100.0;
             person.Thirst = 5;
 
             bool drankFromTheDryPond = false;
@@ -1537,7 +1546,7 @@ namespace TheEmptying.Tests.EditMode.Modules
 
             RunUntilAllKindsChange(simulation, people, new List<EntityId> { founderId, commonerId }, ActionKind.Idle);
 
-            Assert.AreEqual(ActionKind.Sleeping, founder.CurrentAction.Kind);
+            Assert.AreEqual(ActionKind.SleepingInside, founder.CurrentAction.Kind, "A founder sleeping at home should go inside, not sit on the door.");
             Assert.AreEqual(ActionKind.Sleeping, commoner.CurrentAction.Kind);
 
             long founderDuration = founder.CurrentAction.DurationTicks;
@@ -1892,12 +1901,16 @@ namespace TheEmptying.Tests.EditMode.Modules
             FoundKingdom(map, buildings, people);
             RunUntilEveryoneHasLeftTheKeep(simulation, people);
 
+            // Full needs and a fresh, already-ended Idle action for everyone - so nobody is still mid-way through a long home sleep (locked in before this override) when the search below starts.
+            long tick = simulation.Clock.CurrentTick;
             foreach (PersonState person in people.People.Select(r => r.Value))
             {
                 Assert.IsFalse(person.AdventureAmbition, "Sanity check: nobody should have rolled the real ambition.");
                 person.Hunger = 100.0;
                 person.Thirst = 100.0;
                 person.Energy = 100.0;
+                person.Goal = PersonGoal.None;
+                person.CurrentAction = new PersonAction { Kind = ActionKind.Idle, StartTick = tick, DurationTicks = 0, CurrentTickForProgress = tick };
             }
 
             List<PersonState> scouts = new List<PersonState>();
@@ -1913,6 +1926,153 @@ namespace TheEmptying.Tests.EditMode.Modules
 
             Assert.AreEqual(1, scouts.Count, "Exactly one quiet stand-in should be scouting.");
             Assert.AreNotEqual(PersonRole.Monarch, scouts[0].Role, "The Monarch never stands in as the acting scout.");
+        }
+
+        /// <summary>R26a: even when a founder is already sleepy enough to need sleep the moment they're released from founding, everyone still waiting inside the keep leaves within the original (5000-tick) budget - home sleep no longer parks anyone on the door, so it can no longer stall the queue behind them.</summary>
+        [Test]
+        public void EveryoneStillInsideAtFounding_LeavesWithinTheOriginalBudget_EvenWhenAFounderIsAlreadySleepy()
+        {
+            using var core = new TempCoreContentCopy();
+            (Simulation simulation, MapModule map, BuildingsModule buildings, PeopleModule people) = BuildNewGame(core);
+            FoundKingdom(map, buildings, people);
+
+            PersonState sleepyFounder = people.People.Select(r => r.Value).First(p => p.HomeBuildingId.HasValue && p.Role != PersonRole.Monarch);
+            sleepyFounder.Energy = 5.0;
+
+            // Default (5000-tick) budget - Assert.Fail inside the helper if it's not enough.
+            RunUntilEveryoneHasLeftTheKeep(simulation, people);
+        }
+
+        /// <summary>R26a: a founder sleeping at home goes inside the keep (not drawn, holding no cell) rather than sitting on the door - and the door stays free the whole time, so a second person who also needs to sleep at the same keep can still walk right up to it.</summary>
+        [Test]
+        public void HomeSleeper_GoesInside_AndTheDoorCellStaysFreeForTheNextSleeper()
+        {
+            using var core = new TempCoreContentCopy();
+            (Simulation simulation, MapModule map, BuildingsModule buildings, PeopleModule people) = BuildNewGame(core);
+            EntityId keepId = FoundKingdom(map, buildings, people);
+            RunUntilEveryoneHasLeftTheKeep(simulation, people);
+
+            Assert.IsTrue(buildings.TryGetBuilding(keepId, out BuildingState keep));
+            double cellSize = map.CellSizeMeters;
+
+            List<EntityId> homedIds = people.People.Where(r => r.Value.HomeBuildingId.HasValue).Select(r => r.Key).Take(2).ToList();
+            Assert.AreEqual(2, homedIds.Count, "Sanity check: at least two homed people (Monarch + a founder) are needed.");
+            people.TryGetPerson(homedIds[0], out PersonState first);
+            people.TryGetPerson(homedIds[1], out PersonState second);
+
+            long tick = simulation.Clock.CurrentTick;
+            first.WorldX = (keep.DoorCell.X + 0.5) * cellSize;
+            first.WorldZ = (keep.DoorCell.Z + 0.5) * cellSize;
+            first.CurrentAction = new PersonAction { Kind = ActionKind.Idle, StartTick = tick, DurationTicks = 0, CurrentTickForProgress = tick };
+            first.Energy = 0.0;
+            first.Hunger = 100.0;
+            first.Thirst = 100.0;
+            first.Goal = PersonGoal.Sleeping;
+
+            RunUntilAllKindsChange(simulation, people, new List<EntityId> { homedIds[0] }, ActionKind.Idle);
+            Assert.AreEqual(ActionKind.SleepingInside, first.CurrentAction.Kind, "Sanity check: the first sleeper should be asleep inside now.");
+
+            // The second person, a few cells away (not yet at the door), now also needs to sleep at the same keep - while the first is still asleep inside.
+            second.WorldX = (keep.DoorCell.X + 0.5) * cellSize;
+            second.WorldZ = (keep.DoorCell.Z - 2.5) * cellSize;
+            second.CurrentAction = new PersonAction { Kind = ActionKind.Idle, StartTick = tick, DurationTicks = 0, CurrentTickForProgress = tick };
+            second.Energy = 10.0;
+            second.Hunger = 100.0;
+            second.Thirst = 100.0;
+            second.Goal = PersonGoal.Sleeping;
+
+            RunUntilAllKindsChange(simulation, people, new List<EntityId> { homedIds[1] }, ActionKind.Idle);
+
+            Assert.AreEqual(ActionKind.SleepingInside, first.CurrentAction.Kind, "Sanity check: the first sleeper should still be asleep inside.");
+            Assert.AreEqual(ActionKind.Walk, second.CurrentAction.Kind, "The second sleeper should be walking home - the door must still be reachable.");
+            Assert.AreEqual(keep.DoorCell, second.CurrentAction.TargetCell);
+            Assert.AreNotEqual("Someone - or something - is already there.", second.CurrentAction.Thought, "The door must stay free even while someone else sleeps inside.");
+        }
+
+        /// <summary>R26a: a home sleeper wakes once energy is restored and comes back out exactly through the door, rather than appearing somewhere else.</summary>
+        [Test]
+        public void HomeSleeper_WakesAndComesBackOutThroughTheDoor()
+        {
+            using var core = new TempCoreContentCopy();
+            (Simulation simulation, MapModule map, BuildingsModule buildings, PeopleModule people) = BuildNewGame(core);
+            EntityId keepId = FoundKingdom(map, buildings, people);
+            RunUntilEveryoneHasLeftTheKeep(simulation, people);
+
+            Assert.IsTrue(buildings.TryGetBuilding(keepId, out BuildingState keep));
+            double cellSize = map.CellSizeMeters;
+
+            EntityId founderId = people.People.First(r => r.Value.HomeBuildingId.HasValue).Key;
+            people.TryGetPerson(founderId, out PersonState founder);
+
+            long tick = simulation.Clock.CurrentTick;
+            founder.WorldX = (keep.DoorCell.X + 0.5) * cellSize;
+            founder.WorldZ = (keep.DoorCell.Z + 0.5) * cellSize;
+            founder.CurrentAction = new PersonAction { Kind = ActionKind.Idle, StartTick = tick, DurationTicks = 0, CurrentTickForProgress = tick };
+            founder.Energy = 99.9; // nearly full, so sleep completes within a handful of ticks
+            founder.Hunger = 100.0;
+            founder.Thirst = 100.0;
+            founder.Goal = PersonGoal.Sleeping;
+
+            RunUntilAllKindsChange(simulation, people, new List<EntityId> { founderId }, ActionKind.Idle);
+            Assert.AreEqual(ActionKind.SleepingInside, founder.CurrentAction.Kind, "Sanity check: should be asleep inside now.");
+
+            RunUntilAllKindsChange(simulation, people, new List<EntityId> { founderId }, ActionKind.SleepingInside);
+
+            Assert.AreEqual(100.0, founder.Energy, 0.01, "Waking should restore full energy.");
+            Assert.AreEqual(keep.DoorCell, map.WorldToCell(founder.WorldX, founder.WorldZ), "Waking should bring the founder back out exactly through the door.");
+        }
+
+        /// <summary>R26a: a founder saved and loaded mid-sleep inside the keep comes back exactly as they were, and continuing afterward (through waking and coming back out the door) still matches continuing the original, unbroken.</summary>
+        [Test]
+        public void SaveAndLoad_WhileSleepingInsideTheKeep_SurvivesTheRoundTripAndKeepsMatchingAfterward()
+        {
+            using var core = new TempCoreContentCopy();
+            (Simulation simulation, MapModule map, BuildingsModule buildings, PeopleModule people) = BuildNewGame(core);
+            EntityId keepId = FoundKingdom(map, buildings, people);
+            RunUntilEveryoneHasLeftTheKeep(simulation, people);
+
+            Assert.IsTrue(buildings.TryGetBuilding(keepId, out BuildingState keep));
+            double cellSize = map.CellSizeMeters;
+
+            EntityId founderId = people.People.First(r => r.Value.HomeBuildingId.HasValue).Key;
+            people.TryGetPerson(founderId, out PersonState founder);
+
+            long tick = simulation.Clock.CurrentTick;
+            founder.WorldX = (keep.DoorCell.X + 0.5) * cellSize;
+            founder.WorldZ = (keep.DoorCell.Z + 0.5) * cellSize;
+            founder.CurrentAction = new PersonAction { Kind = ActionKind.Idle, StartTick = tick, DurationTicks = 0, CurrentTickForProgress = tick };
+            founder.Energy = 10.0;
+            founder.Hunger = 100.0;
+            founder.Thirst = 100.0;
+            founder.Goal = PersonGoal.Sleeping;
+
+            RunUntilAllKindsChange(simulation, people, new List<EntityId> { founderId }, ActionKind.Idle);
+            Assert.AreEqual(ActionKind.SleepingInside, founder.CurrentAction.Kind, "Sanity check: should be asleep inside now.");
+
+            List<(EntityId Id, PersonState State)> before = people.People.Select(r => (r.Key, r.Value)).ToList();
+
+            using var stream = new MemoryStream();
+            GameSave.Save(simulation, new SaveHeaderInfo { KingdomName = "K", Population = before.Count }, stream);
+            stream.Position = 0;
+
+            IModule[] loadedModules = ModuleCatalog.CreateModules();
+            (Simulation loaded, LoadReport _) = GameSave.Load(stream, new[] { core.FolderPath }, loadedModules, contentAssets: TempCoreContentCopy.LoadRealContentAssets());
+            var peopleAfter = (PeopleModule)loadedModules.First(m => m is PeopleModule);
+
+            List<(EntityId Id, PersonState State)> after = peopleAfter.People.Select(r => (r.Key, r.Value)).ToList();
+            Assert.AreEqual(before.Count, after.Count);
+            for (int i = 0; i < before.Count; i++)
+            {
+                AssertSameActionState(before[i].State, after[i].State);
+            }
+
+            for (int i = 0; i < 2000; i++)
+            {
+                simulation.Step();
+                loaded.Step();
+            }
+
+            Assert.AreEqual(simulation.ComputeStateHash(), loaded.ComputeStateHash());
         }
 
         /// <summary>Advances the simulation one tick at a time, up to a generous bound, until the given person's current action changes kind (the one decision cycle that follows their current Idle/Walk ending) - without relying on any particular Idle wait length.</summary>
@@ -1982,12 +2142,12 @@ namespace TheEmptying.Tests.EditMode.Modules
             }
         }
 
-        /// <summary>Advances the simulation until the given person's Sleeping action has completed (Energy reaches full, or the action kind changes), up to maxTicks.</summary>
+        /// <summary>Advances the simulation until the given person's sleep (ground Sleeping, or home SleepingInside) has completed and they've moved on to something else, up to maxTicks.</summary>
         private static void RunUntilSleepCompletes(Simulation simulation, PersonState person, int maxTicks)
         {
             for (int i = 0; i < maxTicks; i++)
             {
-                if (person.CurrentAction.Kind != ActionKind.Sleeping)
+                if (person.CurrentAction.Kind != ActionKind.Sleeping && person.CurrentAction.Kind != ActionKind.SleepingInside)
                 {
                     return;
                 }
