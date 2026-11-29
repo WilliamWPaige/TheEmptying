@@ -22,6 +22,9 @@ namespace TheEmptying.Modules.People
         ForagingForStockpile,
 
         /// <summary>R17: thirsty (below the drink threshold, or at zero): walking to and drinking at the nearest reachable non-dry pond, until full. Whichever of hunger and thirst is lower is served first.</summary>
-        SeekingWater
+        SeekingWater,
+
+        /// <summary>R23: work, chosen while not hungry/thirsty, in preference to gathering: walk to the nearest loose item a stockpile currently accepts, pick it up, then hand off to ForagingForStockpile to deliver it.</summary>
+        HaulingLooseItem
     }
 }

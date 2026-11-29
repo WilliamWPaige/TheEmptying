@@ -205,7 +205,8 @@ namespace TheEmptying.Presentation.Zones
                         continue;
                     }
 
-                    float hue = Mathf.Repeat(Mathf.Atan2(dy, dx) / (2f * Mathf.PI), 1f);
+                    // R23: Texture2D pixel rows are bottom-up, but the wheel is displayed top-down (same convention UpdateFromLocalPosition's pointer math already uses) - negate dy here so the drawn wheel matches the hue the pointer math would compute for that same screen position, instead of being vertically mirrored.
+                    float hue = Mathf.Repeat(Mathf.Atan2(-dy, dx) / (2f * Mathf.PI), 1f);
                     float saturation = Mathf.Clamp01(distance / radius);
                     pixels[index] = Color.HSVToRGB(hue, saturation, 1f);
                 }

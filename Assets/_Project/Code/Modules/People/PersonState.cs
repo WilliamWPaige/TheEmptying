@@ -122,6 +122,12 @@ namespace TheEmptying.Modules.People
         /// <summary>R17: the pond currently being walked to/drunk from, while SeekingWater; null otherwise. Ponds are real entities (unlike grub mounds), so a specific one can be tracked directly rather than re-searched each time.</summary>
         public EntityId? TargetPondId { get; set; }
 
+        /// <summary>R23: the loose item pile currently being walked to/eaten from, while SeekingFood; null otherwise. A separate field from TargetZoneId/TargetPondId so an eating trip's target is never confused with any other.</summary>
+        public EntityId? TargetLooseItemId { get; set; }
+
+        /// <summary>R23: the loose item pile currently being walked to/picked up, while HaulingLooseItem; null otherwise.</summary>
+        public EntityId? HaulingLooseItemId { get; set; }
+
         /// <summary>R13: skills this person likes doing - rolled once at creation from the world seed. Never overlaps DislikedSkillIds.</summary>
         public List<string> LikedSkillIds { get; } = new List<string>();
 

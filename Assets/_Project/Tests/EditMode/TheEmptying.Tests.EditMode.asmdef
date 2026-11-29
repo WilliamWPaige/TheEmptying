@@ -10,6 +10,7 @@
         "TheEmptying.Modules.Zones",
         "TheEmptying.Modules.People",
         "TheEmptying.Modules.Ponds",
+        "TheEmptying.Modules.LooseItems",
         "TheEmptying.Modules.Discovery",
         "UnityEngine.TestRunner",
         "UnityEditor.TestRunner"

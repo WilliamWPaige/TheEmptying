@@ -10,6 +10,7 @@ using TheEmptying.Core.Saves;
 using TheEmptying.Core.Startup;
 using TheEmptying.Core.Timekeeping;
 using TheEmptying.Modules.Buildings;
+using TheEmptying.Modules.LooseItems;
 using TheEmptying.Modules.Map;
 using TheEmptying.Modules.People;
 using TheEmptying.Modules.Ponds;
@@ -614,6 +615,8 @@ namespace TheEmptying.Tests.EditMode.Modules
             Assert.AreEqual(a.Goal, b.Goal);
             Assert.AreEqual(a.TargetZoneId, b.TargetZoneId);
             Assert.AreEqual(a.TargetPondId, b.TargetPondId);
+            Assert.AreEqual(a.TargetLooseItemId, b.TargetLooseItemId);
+            Assert.AreEqual(a.HaulingLooseItemId, b.HaulingLooseItemId);
             Assert.AreEqual(a.ForagingDeliveryZoneId, b.ForagingDeliveryZoneId);
             Assert.AreEqual(a.TargetIsHome, b.TargetIsHome);
             Assert.AreEqual(a.TargetIsMound, b.TargetIsMound);
@@ -707,11 +710,11 @@ namespace TheEmptying.Tests.EditMode.Modules
             double centerZ = map.WorldDepthMeters * 0.5;
             FoundKingdom(map, buildings, people);
 
-            // Several small, close stockpiles, so people deliver to and eat from all of them constantly - clear of the 12x12 keep at the map center.
+            // R23: several tiny (two-spot), close stockpiles - with no keep-on-hand limit (R22a removed it), only a small physical capacity still forces constant delivery and eating traffic through them.
             var stockpiles = new List<ZoneState>();
             foreach ((double offsetX, double offsetZ) in new[] { (15.0, 0.0), (-15.0, 0.0), (0.0, 15.0) })
             {
-                EntityId stockpileId = PlaceZone(zones, map, ZonesModule.StockpileTypeId, centerX + offsetX, centerZ + offsetZ, 8, 8);
+                EntityId stockpileId = PlaceZone(zones, map, ZonesModule.StockpileTypeId, centerX + offsetX, centerZ + offsetZ, 2, 4);
                 Assert.IsTrue(zones.TryGetZone(stockpileId, out ZoneState stockpile));
                 stockpiles.Add(stockpile);
             }
@@ -783,9 +786,9 @@ namespace TheEmptying.Tests.EditMode.Modules
             Assert.IsFalse(stockpile.Cells.Contains(loadedPerson.ReservedCell), "The cell they're now walking toward must not be inside the stockpile.");
         }
 
-        /// <summary>R13b: goods never vanish - when a stockpile can't take everything being delivered, only what fit is removed from what's carried; the rest stays carried for the next trip.</summary>
+        /// <summary>R13b/R23: goods never vanish - when a stockpile can't take everything being delivered and no other stockpile will either, only what fit is removed from what's carried; the rest is dropped as a loose item rather than lost (R23 replaces the old "stays carried forever" behavior).</summary>
         [Test]
-        public void DeliveringMoreThanAStockpileCanHold_KeepsTheLeftoverCarried()
+        public void DeliveringMoreThanAStockpileCanHold_DropsTheLeftoverAsALooseItem()
         {
             using var core = new TempCoreContentCopy();
             IModule[] modules = ModuleCatalog.CreateModules();
@@ -794,6 +797,7 @@ namespace TheEmptying.Tests.EditMode.Modules
             var buildings = (BuildingsModule)modules.First(m => m is BuildingsModule);
             var zones = (ZonesModule)modules.First(m => m is ZonesModule);
             var people = (PeopleModule)modules.First(m => m is PeopleModule);
+            var looseItems = (LooseItemsModule)modules.First(m => m is LooseItemsModule);
 
             FoundKingdom(map, buildings, people);
 
@@ -829,7 +833,8 @@ namespace TheEmptying.Tests.EditMode.Modules
 
             (int amountInStockpile, _, _) = zones.GetStockpileItemInfo(stockpileId, "item.grub");
             Assert.AreEqual(1600, amountInStockpile, "Only the room actually available should have been added.");
-            Assert.AreEqual(8, person.CarriedAmountOf("item.grub"), "The leftover that didn't fit must stay carried, not vanish.");
+            Assert.AreEqual(0, person.CarriedAmountOf("item.grub"), "With nowhere left to take it, the leftover should be dropped, not kept carried forever.");
+            Assert.IsTrue(looseItems.Items.Any(row => row.Value.ItemContentId == "item.grub" && row.Value.Amount == 8), "The 8 that didn't fit must survive as a loose item, not vanish.");
         }
 
         /// <summary>R15/R16: a new game's crown treasury starts at exactly 5,000 copper (the placeholder setting's default); every founder's wallet starts empty, and every Commoner's starts somewhere in their 20-100 copper placeholder range.</summary>

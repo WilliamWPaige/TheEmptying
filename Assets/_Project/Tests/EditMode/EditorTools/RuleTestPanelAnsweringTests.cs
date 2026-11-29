@@ -49,9 +49,13 @@ namespace TheEmptying.Tests.EditMode.EditorTools
                 ""type"": ""module_manifest"",
                 ""items"": [ { ""id"": ""module.ponds"", ""version"": 1, ""dependencies"": [""module.map""], ""enabled"": true } ]
             }");
+            source.WriteDataFile("loose_items_manifest.json", @"{
+                ""type"": ""module_manifest"",
+                ""items"": [ { ""id"": ""module.loose_items"", ""version"": 1, ""dependencies"": [""module.zones""], ""enabled"": true } ]
+            }");
             source.WriteDataFile("people_manifest.json", @"{
                 ""type"": ""module_manifest"",
-                ""items"": [ { ""id"": ""module.people"", ""version"": 1, ""dependencies"": [""module.map"", ""module.buildings"", ""module.zones"", ""module.ponds""], ""enabled"": true } ]
+                ""items"": [ { ""id"": ""module.people"", ""version"": 1, ""dependencies"": [""module.map"", ""module.buildings"", ""module.zones"", ""module.ponds"", ""module.loose_items""], ""enabled"": true } ]
             }");
             source.WriteDataFile("discovery_manifest.json", @"{
                 ""type"": ""module_manifest"",

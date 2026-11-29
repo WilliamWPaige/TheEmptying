@@ -1,0 +1,15 @@
+{
+    "type": "setting_definition",
+    "items": [
+        {
+            "id": "setting.loose_items.drop_search_radius_cells",
+            "label": "Loose drop search radius",
+            "valueType": "Integer",
+            "default": 30,
+            "minimum": 1,
+            "maximum": 200,
+            "category": "Loose items",
+            "description": "Placeholder. How many cells out a refused delivery searches, outward from where the carrier gave up, for a free cell (not inside any stockpile) to drop its load on, before falling back to dropping it right there regardless."
+        }
+    ]
+}

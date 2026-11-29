@@ -24,6 +24,9 @@ namespace TheEmptying.Modules.People
         Gathering,
 
         /// <summary>R17: drinking at a pond's edge - a short, fixed-duration action (DurationTicks, like Eating). Fills thirst to full and takes 1 drink from the pond.</summary>
-        Drinking
+        Drinking,
+
+        /// <summary>R23: picking up a loose item pile off the ground - duration is a placeholder time blended by Hauling skill (DurationTicks, like Digging). Grants experience in SkillId.</summary>
+        Haul
     }
 }

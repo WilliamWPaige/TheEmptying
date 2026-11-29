@@ -306,6 +306,44 @@ namespace TheEmptying.Tests.EditMode.Modules
             }
         }
 
+        /// <summary>R23: a painted area exactly the size of the zoning menu's "at least one spot fits" check (2x2 cells) is far smaller than Natural's own smallest patch (several spots together, at a random angle) - without the fill pass this used to come out with 0 spots despite passing Create.</summary>
+        [Test]
+        public void NaturalLayout_FillPass_GivesAtLeastOneSpot_WhenTheAreaIsTooSmallForAWholePatch()
+        {
+            using var core = new TempCoreContentCopy();
+            (_, MapModule map, _, _, ZonesModule zones) = BuildNewGame(core);
+
+            HashSet<CellCoord> cells = RectCells(map, map.WorldWidthMeters * 0.5, map.WorldDepthMeters * 0.5, 2, 2);
+            EntityId zoneId = zones.CreateZone(ZonesModule.StockpileTypeId, "Stockpile Zone", "#3DA5D9", cells, ZonesModule.LayoutNaturalId);
+
+            Assert.IsTrue(zones.TryGetZone(zoneId, out ZoneState zone));
+            Assert.AreEqual(1, zone.Spots.Count, "The fill pass must still place a straight spot even where no Natural patch could ever fit.");
+        }
+
+        /// <summary>R23: Uniform's own grid is fixed to the painted area's bounding-box corner, so an irregular shape can have a fully-painted 2x2 block that grid never lands on - the fill pass (any origin) must still catch it.</summary>
+        [Test]
+        public void UniformLayout_FillPass_CatchesA2x2BlockTheGridItselfWouldMiss()
+        {
+            using var core = new TempCoreContentCopy();
+            (_, MapModule map, _, _, ZonesModule zones) = BuildNewGame(core);
+
+            CellCoord anchor = map.WorldToCell(map.WorldWidthMeters * 0.5, map.WorldDepthMeters * 0.5);
+            var cells = new HashSet<CellCoord>
+            {
+                new CellCoord(anchor.X, anchor.Z), new CellCoord(anchor.X + 1, anchor.Z),
+                new CellCoord(anchor.X, anchor.Z + 1), new CellCoord(anchor.X + 1, anchor.Z + 1),
+
+                // A second 2x2 block, offset by an odd amount - Uniform's own grid (stepping by 2 from the bounding box's corner) never tests this origin.
+                new CellCoord(anchor.X + 3, anchor.Z + 3), new CellCoord(anchor.X + 4, anchor.Z + 3),
+                new CellCoord(anchor.X + 3, anchor.Z + 4), new CellCoord(anchor.X + 4, anchor.Z + 4)
+            };
+
+            EntityId zoneId = zones.CreateZone(ZonesModule.StockpileTypeId, "Stockpile Zone", "#3DA5D9", cells, ZonesModule.LayoutUniformId);
+
+            Assert.IsTrue(zones.TryGetZone(zoneId, out ZoneState zone));
+            Assert.AreEqual(2, zone.Spots.Count, "The fill pass should catch the second 2x2 block Uniform's own fixed grid would miss.");
+        }
+
         #endregion
 
         #region Zones are cells, which may be several separate pieces

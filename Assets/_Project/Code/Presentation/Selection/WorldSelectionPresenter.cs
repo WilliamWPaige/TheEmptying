@@ -1,6 +1,7 @@
 using System;
 using TheEmptying.Core.Content;
 using TheEmptying.Modules.Buildings;
+using TheEmptying.Modules.LooseItems;
 using TheEmptying.Modules.Map;
 using TheEmptying.Modules.People;
 using TheEmptying.Modules.Ponds;
@@ -35,6 +36,7 @@ namespace TheEmptying.Presentation.Selection
         private BuildingsModule _buildingsModule;
         private ZonesModule _zonesModule;
         private PondsModule _pondsModule;
+        private LooseItemsModule _looseItemsModule;
         private ContentDatabase _content;
         private FloatingOrigin _floatingOrigin;
         private StrategyCameraController _cameraController;
@@ -44,6 +46,7 @@ namespace TheEmptying.Presentation.Selection
         private StockpileStackPresenter _stockpileStackPresenter;
         private TemporaryChunkDecorations _decorations;
         private PondsPresenter _pondsPresenter;
+        private LooseItemPresenter _looseItemPresenter;
         private Camera _camera;
         private VisualElement _uiRoot;
         private Action<string> _showToast;
@@ -84,6 +87,7 @@ namespace TheEmptying.Presentation.Selection
             BuildingsModule buildingsModule,
             ZonesModule zonesModule,
             PondsModule pondsModule,
+            LooseItemsModule looseItemsModule,
             ContentDatabase content,
             FloatingOrigin floatingOrigin,
             StrategyCameraController cameraController,
@@ -93,6 +97,7 @@ namespace TheEmptying.Presentation.Selection
             StockpileStackPresenter stockpileStackPresenter,
             TemporaryChunkDecorations decorations,
             PondsPresenter pondsPresenter,
+            LooseItemPresenter looseItemPresenter,
             Camera camera,
             VisualElement uiRoot,
             Action<string> showToast)
@@ -102,6 +107,7 @@ namespace TheEmptying.Presentation.Selection
             _buildingsModule = buildingsModule;
             _zonesModule = zonesModule;
             _pondsModule = pondsModule;
+            _looseItemsModule = looseItemsModule;
             _content = content;
             _floatingOrigin = floatingOrigin;
             _cameraController = cameraController;
@@ -111,6 +117,7 @@ namespace TheEmptying.Presentation.Selection
             _stockpileStackPresenter = stockpileStackPresenter;
             _decorations = decorations;
             _pondsPresenter = pondsPresenter;
+            _looseItemPresenter = looseItemPresenter;
             _camera = camera;
             _uiRoot = uiRoot;
             _showToast = showToast;
@@ -120,13 +127,14 @@ namespace TheEmptying.Presentation.Selection
         }
 
         /// <summary>After a load, the simulation (and its modules) are new instances; the old selection no longer means anything.</summary>
-        public void Rebind(PeopleModule peopleModule, MapModule mapModule, BuildingsModule buildingsModule, ZonesModule zonesModule, PondsModule pondsModule, ContentDatabase content)
+        public void Rebind(PeopleModule peopleModule, MapModule mapModule, BuildingsModule buildingsModule, ZonesModule zonesModule, PondsModule pondsModule, LooseItemsModule looseItemsModule, ContentDatabase content)
         {
             _peopleModule = peopleModule;
             _mapModule = mapModule;
             _buildingsModule = buildingsModule;
             _zonesModule = zonesModule;
             _pondsModule = pondsModule;
+            _looseItemsModule = looseItemsModule;
             _content = content;
             ClearSelection();
         }
@@ -253,6 +261,12 @@ namespace TheEmptying.Presentation.Selection
                 if (_zonePresenter != null && _zonePresenter.TryGetZoneForInstance(hit.collider.gameObject, out EntityId zoneId))
                 {
                     Select(new ZoneSelectionTarget(_zonesModule, _peopleModule, _content, _mapModule, zoneId, HandleZoneRemoved, RefreshZoneVisuals, OnModifyZoneRequested, _showToast));
+                    return;
+                }
+
+                if (_looseItemPresenter != null && _looseItemPresenter.TryGetLooseItemForInstance(hit.collider.gameObject, out EntityId looseItemId))
+                {
+                    Select(new LooseItemSelectionTarget(_looseItemsModule, _mapModule, _content, looseItemId));
                     return;
                 }
             }

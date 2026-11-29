@@ -352,6 +352,7 @@ namespace TheEmptying.Presentation.Selection
                 case ActionKind.Digging: return "Digging";
                 case ActionKind.Gathering: return "Gathering";
                 case ActionKind.Drinking: return "Drinking";
+                case ActionKind.Haul: return "Hauling";
                 default: return "Idle";
             }
         }

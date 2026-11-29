@@ -6,7 +6,8 @@
         "TheEmptying.Modules.Map",
         "TheEmptying.Modules.Buildings",
         "TheEmptying.Modules.Zones",
-        "TheEmptying.Modules.Ponds"
+        "TheEmptying.Modules.Ponds",
+        "TheEmptying.Modules.LooseItems"
     ],
     "includePlatforms": [],
     "excludePlatforms": [],

@@ -10,6 +10,7 @@ using TheEmptying.Core.Saves;
 using TheEmptying.Core.Scheduling;
 using TheEmptying.Core.Timekeeping;
 using TheEmptying.Modules.Buildings;
+using TheEmptying.Modules.LooseItems;
 using TheEmptying.Modules.Map;
 using TheEmptying.Modules.Ponds;
 using TheEmptying.Modules.Zones;
@@ -26,7 +27,9 @@ namespace TheEmptying.Modules.People
     /// not on a tree, stone, mound or building, and not already held by
     /// another person - to stand or walk a person on), Buildings (to
     /// know which cells a building blocks, and to release people from one
-    /// at its door) and Zones (to find a Living Area to wander inside).
+    /// at its door), Zones (to find a Living Area to wander inside) and
+    /// (R23) LooseItems (to drop a refused delivery and to pick loose
+    /// items back up as fair-game hauling work or hungry food).
     /// </summary>
     public sealed class PeopleModule : IModule, ISaveableModule
     {
@@ -182,6 +185,21 @@ namespace TheEmptying.Modules.People
         /// <summary>R13: the one skill digging grubs builds, for food or for stockpile work - not a setting, the design names this specific skill.</summary>
         private const string ForagingSkillId = "skill.foraging";
 
+        /// <summary>R23: the skill picking up and hauling a loose item builds - not a setting, the design names this specific skill.</summary>
+        private const string HaulingSkillId = "skill.hauling";
+
+        /// <summary>R23: how far (in meters) a loose item may be from a person for fair-game work to consider it (TEMPORARY placeholder).</summary>
+        public const string LooseItemHaulReachMetersSettingId = "setting.people.loose_item_haul_reach_meters";
+
+        /// <summary>R23: how long picking up a loose item takes at skill 1, in game minutes (TEMPORARY placeholder).</summary>
+        public const string HaulingPickupTimeUnskilledMinutesSettingId = "setting.people.hauling_pickup_time_unskilled_minutes";
+
+        /// <summary>R23: how long picking up a loose item takes at the midpoint skill level, in game minutes (TEMPORARY placeholder).</summary>
+        public const string HaulingPickupTimeSkilledMinutesSettingId = "setting.people.hauling_pickup_time_skilled_minutes";
+
+        /// <summary>R23: how long picking up a loose item takes at skill 20, in game minutes (TEMPORARY placeholder).</summary>
+        public const string HaulingPickupTimeMasterMinutesSettingId = "setting.people.hauling_pickup_time_master_minutes";
+
         /// <summary>R13: the one resource kind hunger and foraging dig from, for now - not a setting, the design names grubs and grub mounds specifically.</summary>
         private const string GrubMoundResourceId = "resource.grub_mound";
 
@@ -223,6 +241,7 @@ namespace TheEmptying.Modules.People
         private readonly BuildingsModule _buildingsModule;
         private readonly ZonesModule _zonesModule;
         private readonly PondsModule _pondsModule;
+        private readonly LooseItemsModule _looseItemsModule;
         private EntityRegistry _entities;
         private SettingsRegistry _settings;
         private RandomService _randomService;
@@ -247,18 +266,19 @@ namespace TheEmptying.Modules.People
         /// <summary>R13b: where LogDecision sends its lines, set by the presentation layer; null (the default) means decisions are never logged, regardless of the setting.</summary>
         private Action<string> _decisionLogSink;
 
-        public PeopleModule(MapModule mapModule, BuildingsModule buildingsModule, ZonesModule zonesModule, PondsModule pondsModule)
+        public PeopleModule(MapModule mapModule, BuildingsModule buildingsModule, ZonesModule zonesModule, PondsModule pondsModule, LooseItemsModule looseItemsModule)
         {
             _mapModule = mapModule ?? throw new ArgumentNullException(nameof(mapModule));
             _buildingsModule = buildingsModule ?? throw new ArgumentNullException(nameof(buildingsModule));
             _zonesModule = zonesModule ?? throw new ArgumentNullException(nameof(zonesModule));
             _pondsModule = pondsModule ?? throw new ArgumentNullException(nameof(pondsModule));
+            _looseItemsModule = looseItemsModule ?? throw new ArgumentNullException(nameof(looseItemsModule));
         }
 
         public string Id => ModuleId;
         public int Version => 1;
-        public IReadOnlyList<string> Dependencies { get; } = new[] { MapModule.ModuleId, BuildingsModule.ModuleId, ZonesModule.ModuleId, PondsModule.ModuleId };
-        public int SectionVersion => 8;
+        public IReadOnlyList<string> Dependencies { get; } = new[] { MapModule.ModuleId, BuildingsModule.ModuleId, ZonesModule.ModuleId, PondsModule.ModuleId, LooseItemsModule.ModuleId };
+        public int SectionVersion => 9;
 
         /// <summary>Every current person's Id and state, in ascending entity index order.</summary>
         public IEnumerable<KeyValuePair<EntityId, PersonState>> People => _people.Rows();
@@ -1317,6 +1337,11 @@ namespace TheEmptying.Modules.People
                 {
                     _zonesModule.RemoveItemFromStockpile(person.TargetZoneId.Value, grubItemId, 1);
                 }
+                else if (person.TargetLooseItemId.HasValue)
+                {
+                    _looseItemsModule.RemoveAmount(person.TargetLooseItemId.Value, 1);
+                    person.TargetLooseItemId = null;
+                }
 
                 person.Hunger = Math.Min(FullHunger, person.Hunger + ItemFoodValue(grubItemId));
                 person.LastAteFromMound = false;
@@ -1376,6 +1401,28 @@ namespace TheEmptying.Modules.People
 
                 person.Thirst = FullThirst;
                 person.TargetPondId = null;
+                return;
+            }
+
+            if (action.Kind == ActionKind.Haul)
+            {
+                if (person.HaulingLooseItemId.HasValue && _looseItemsModule.TryGetItem(person.HaulingLooseItemId.Value, out LooseItemState pile) && pile.Amount > 0)
+                {
+                    int carryCapacity = ItemCarryAmount(pile.ItemContentId);
+                    int alreadyCarried = person.CarriedAmountOf(pile.ItemContentId);
+                    int amountToTake = Math.Min(Math.Max(0, carryCapacity - alreadyCarried), pile.Amount);
+
+                    if (amountToTake > 0)
+                    {
+                        _looseItemsModule.RemoveAmount(person.HaulingLooseItemId.Value, amountToTake);
+                        person.AddCarried(pile.ItemContentId, amountToTake);
+                        PostItemHeld(pile.ItemContentId);
+                    }
+                }
+
+                // Clearing ForagingItemId (and leaving Goal at None) is enough - DecideNextAction's default case already hands anything now carried off to ForagingForStockpile, picking the right item itself.
+                person.HaulingLooseItemId = null;
+                person.ForagingItemId = string.Empty;
             }
         }
 
@@ -1437,6 +1484,10 @@ namespace TheEmptying.Modules.People
                     DecideForagingForStockpile(id, person, tick);
                     return;
 
+                case PersonGoal.HaulingLooseItem:
+                    DecideHaulingLooseItem(id, person, tick);
+                    return;
+
                 default:
                     if (person.IsCarryingAnything)
                     {
@@ -1446,6 +1497,16 @@ namespace TheEmptying.Modules.People
                         }
 
                         person.Goal = PersonGoal.ForagingForStockpile;
+                        DecideNextAction(id, person, tick);
+                        return;
+                    }
+
+                    CellCoord haulSearchCell = _mapModule.WorldToCell(person.WorldX, person.WorldZ);
+                    if (TryFindNearestLooseItemForHauling(id, haulSearchCell, out EntityId looseItemToHaul, out CellCoord looseItemCell))
+                    {
+                        person.HaulingLooseItemId = looseItemToHaul;
+                        person.Goal = PersonGoal.HaulingLooseItem;
+                        LogDecision(person, $"a loose item at {looseItemCell} is fair game - hauling it before gathering anything.");
                         DecideNextAction(id, person, tick);
                         return;
                     }
@@ -1556,7 +1617,14 @@ namespace TheEmptying.Modules.People
                 return;
             }
 
-            if (!TryFindNearestFoodSource(id, person, currentCell, out CellCoord approachCell, out EntityId? zoneId, out bool isHome, out bool isMound))
+            if (person.TargetLooseItemId.HasValue && _looseItemsModule.TryGetItem(person.TargetLooseItemId.Value, out LooseItemState targetLoosePile) && currentCell == targetLoosePile.Cell)
+            {
+                LogDecision(person, "eating a loose grub off the ground.");
+                StartEatingAction(id, person, tick, "Eating a loose grub off the ground.");
+                return;
+            }
+
+            if (!TryFindNearestFoodSource(id, person, currentCell, out CellCoord approachCell, out EntityId? zoneId, out bool isHome, out bool isMound, out EntityId? looseItemId))
             {
                 LogDecision(person, "hungry, but no free food source right now - waiting for a spot to free up.");
                 StartWaitingForSpot(id, person, tick);
@@ -1566,14 +1634,17 @@ namespace TheEmptying.Modules.People
             person.TargetZoneId = zoneId;
             person.TargetIsHome = isHome;
             person.TargetIsMound = isMound;
+            person.TargetLooseItemId = looseItemId;
 
             bool starving = person.Hunger <= 0.0;
             string thought = isHome
                 ? (starving ? "Starving - rushing home to eat." : "Heading home to eat.")
                 : isMound
                     ? (starving ? "Starving - digging up anything to eat." : "Off to dig up something to eat.")
-                    : (starving ? "Starving - rushing to the stockpile." : "Off to the stockpile to find something to eat.");
-            LogDecision(person, $"heading to {(isHome ? "home" : isMound ? "a mound" : "a stockpile")} ({approachCell}) to eat - {thought}");
+                    : looseItemId.HasValue
+                        ? (starving ? "Starving - rushing to a loose grub on the ground." : "Off to grab a loose grub off the ground.")
+                        : (starving ? "Starving - rushing to the stockpile." : "Off to the stockpile to find something to eat.");
+            LogDecision(person, $"heading to {(isHome ? "home" : isMound ? "a mound" : looseItemId.HasValue ? "a loose grub" : "a stockpile")} ({approachCell}) to eat - {thought}");
             StartWalk(id, person, approachCell, thought, tick);
         }
 
@@ -1692,15 +1763,21 @@ namespace TheEmptying.Modules.People
             {
                 if (!TryFindNearestStockpileWithRoom(id, currentCell, itemId, maxDistanceMeters, out EntityId zoneId, out CellCoord _))
                 {
-                    if (person.IsCarryingAnything && TryDeliverLeftoverGoodsHome(id, person, currentCell, tick))
+                    // R23: no stockpile anywhere will take it right now (Don't store, full, or none exist) - unlike the treasury-can't-pay case above, there is no home fallback here; drop it as a loose item and carry on with the day.
+                    if (person.IsCarryingAnything)
                     {
+                        DropAllCarriedItemsAsLoose(person, currentCell);
+                        LogDecision(person, $"no stockpile will take {itemId} - dropped it here and moving on.");
+                        person.Goal = PersonGoal.None;
+                        person.ForagingItemId = string.Empty;
+                        DecideNextAction(id, person, tick);
                         return;
                     }
 
                     LogDecision(person, $"no stockpile needs {itemId} right now.");
                     person.Goal = PersonGoal.None;
                     person.ForagingItemId = string.Empty;
-                    StartIdle(id, person, tick, person.IsCarryingAnything ? "Nowhere to take this for now." : "No stockpile needs anything I could gather right now.");
+                    StartIdle(id, person, tick, "No stockpile needs anything I could gather right now.");
                     return;
                 }
 
@@ -1745,11 +1822,10 @@ namespace TheEmptying.Modules.People
 
             if (!_zonesModule.TryGetZone(targetZoneId, out ZoneState targetZone))
             {
-                LogDecision(person, "the stockpile is gone - giving up this trip.");
+                // R23: the stockpile vanished out from under this trip (deleted mid-walk) - clear the target and immediately retry, the same as any other refusal; this method's own search above will either find another stockpile or, finding none, drop the load as a loose item.
+                LogDecision(person, "the stockpile is gone - looking for another.");
                 person.ForagingDeliveryZoneId = null;
-                person.Goal = PersonGoal.None;
-                person.ForagingItemId = string.Empty;
-                StartIdle(id, person, tick, "The stockpile is gone.");
+                DecideForagingForStockpile(id, person, tick);
                 return;
             }
 
@@ -1764,6 +1840,112 @@ namespace TheEmptying.Modules.People
 
             LogDecision(person, $"walking to stockpile cell {deliverCell.Value} to drop off carried goods.");
             StartWalk(id, person, deliverCell.Value, "Carrying goods to the stockpile.", tick);
+        }
+
+        /// <summary>R23: drops every carried item on the ground near cell (LooseItemsModule picks the exact spot) and clears what was carried - the last resort when no stockpile anywhere will take a delivery.</summary>
+        private void DropAllCarriedItemsAsLoose(PersonState person, CellCoord cell)
+        {
+            foreach (KeyValuePair<string, int> carried in person.CarriedItems)
+            {
+                if (carried.Value > 0)
+                {
+                    _looseItemsModule.DropItem(carried.Key, carried.Value, cell);
+                }
+            }
+
+            person.CarriedItems.Clear();
+        }
+
+        /// <summary>
+        /// R23: fair-game hauling work - the nearest loose item, within
+        /// the haul-reach setting, that some stockpile currently has room
+        /// for and nobody else is already headed to (one person per pile
+        /// at a time, via the same _reservedCells registry every other
+        /// goal's target cell uses).
+        /// </summary>
+        private bool TryFindNearestLooseItemForHauling(EntityId selfId, CellCoord startCell, out EntityId looseItemId, out CellCoord pileCell)
+        {
+            looseItemId = default;
+            pileCell = default;
+
+            double maxDistanceMeters = _settings.Get(LooseItemHaulReachMetersSettingId);
+            double cellSize = _mapModule.CellSizeMeters;
+            double startWorldX = (startCell.X + 0.5) * cellSize;
+            double startWorldZ = (startCell.Z + 0.5) * cellSize;
+
+            List<KeyValuePair<EntityId, LooseItemState>> ordered = _looseItemsModule.Items
+                .Where(row => row.Value.Amount > 0
+                    && !(_reservedCells.TryGetValue(row.Value.Cell, out EntityId reservedBy) && reservedBy != selfId)
+                    && _zonesModule.Stockpiles.Any(z => _zonesModule.GetRemainingRoomForItem(z.Key, row.Value.ItemContentId) > 0))
+                .OrderBy(row => DistanceSquared(startWorldX, startWorldZ, (row.Value.Cell.X + 0.5) * cellSize, (row.Value.Cell.Z + 0.5) * cellSize))
+                .ToList();
+
+            foreach (KeyValuePair<EntityId, LooseItemState> row in ordered)
+            {
+                double worldX = (row.Value.Cell.X + 0.5) * cellSize;
+                double worldZ = (row.Value.Cell.Z + 0.5) * cellSize;
+                if (DistanceSquared(startWorldX, startWorldZ, worldX, worldZ) > maxDistanceMeters * maxDistanceMeters)
+                {
+                    break;
+                }
+
+                List<CellCoord> path = CellPathFinder.FindPath(startCell, row.Value.Cell, maxDistanceMeters, cellSize, CellTraversalCost);
+                if (path == null)
+                {
+                    continue;
+                }
+
+                looseItemId = row.Key;
+                pileCell = row.Value.Cell;
+                return true;
+            }
+
+            return false;
+        }
+
+        private void DecideHaulingLooseItem(EntityId id, PersonState person, long tick)
+        {
+            if (!person.HaulingLooseItemId.HasValue || !_looseItemsModule.TryGetItem(person.HaulingLooseItemId.Value, out LooseItemState pile) || pile.Amount <= 0)
+            {
+                LogDecision(person, "the loose item is gone - back to whatever comes next.");
+                person.HaulingLooseItemId = null;
+                person.Goal = PersonGoal.None;
+                DecideNextAction(id, person, tick);
+                return;
+            }
+
+            CellCoord currentCell = _mapModule.WorldToCell(person.WorldX, person.WorldZ);
+            if (currentCell == pile.Cell)
+            {
+                LogDecision(person, "picking up the loose item.");
+                StartHaulingAction(id, person, tick, "Picking up a loose item.");
+                return;
+            }
+
+            LogDecision(person, $"walking to {pile.Cell} to pick up a loose item.");
+            StartWalk(id, person, pile.Cell, "Off to pick up a loose item.", tick);
+        }
+
+        private void StartHaulingAction(EntityId id, PersonState person, long tick, string thought)
+        {
+            int skillLevel = person.Skills.TryGetValue(HaulingSkillId, out int level) ? level : 1;
+            double unskilledMinutes = _settings.Get(HaulingPickupTimeUnskilledMinutesSettingId);
+            double skilledMinutes = _settings.Get(HaulingPickupTimeSkilledMinutesSettingId);
+            double masterMinutes = _settings.Get(HaulingPickupTimeMasterMinutesSettingId);
+            double minutes = HarvestTimeBlend.BlendMinutes(skillLevel, unskilledMinutes, skilledMinutes, masterMinutes);
+            long durationTicks = Math.Max(1, (long)Math.Round(minutes * CalendarConstants.TicksPerMinute));
+
+            person.CurrentAction = new PersonAction
+            {
+                Kind = ActionKind.Haul,
+                Thought = thought,
+                StartTick = tick,
+                DurationTicks = durationTicks,
+                SkillId = HaulingSkillId,
+                CurrentTickForProgress = tick
+            };
+
+            PostActionPerformed(ActionKind.Haul);
         }
 
         private bool TryStartOrWalkToMound(EntityId id, PersonState person, CellCoord currentCell, double maxDistanceMeters, long tick)
@@ -1893,12 +2075,13 @@ namespace TheEmptying.Modules.People
             return random.Chance((float)pForage);
         }
 
-        private bool TryFindNearestFoodSource(EntityId selfId, PersonState person, CellCoord startCell, out CellCoord approachCell, out EntityId? zoneId, out bool isHome, out bool isMound)
+        private bool TryFindNearestFoodSource(EntityId selfId, PersonState person, CellCoord startCell, out CellCoord approachCell, out EntityId? zoneId, out bool isHome, out bool isMound, out EntityId? looseItemId)
         {
             approachCell = default;
             zoneId = null;
             isHome = false;
             isMound = false;
+            looseItemId = null;
 
             double maxDistanceMeters = _settings.Get(PathfindingMaxDistanceMetersSettingId);
             double cellSize = _mapModule.CellSizeMeters;
@@ -1908,7 +2091,7 @@ namespace TheEmptying.Modules.People
             double startWorldX = (startCell.X + 0.5) * cellSize;
             double startWorldZ = (startCell.Z + 0.5) * cellSize;
 
-            var candidates = new List<(double DistanceSq, CellCoord Approach, EntityId? ZoneId, bool IsHome, bool IsMound)>();
+            var candidates = new List<(double DistanceSq, CellCoord Approach, EntityId? ZoneId, bool IsHome, bool IsMound, EntityId? LooseItemId)>();
 
             foreach (KeyValuePair<EntityId, ZoneState> row in _zonesModule.Stockpiles)
             {
@@ -1924,7 +2107,7 @@ namespace TheEmptying.Modules.People
                     continue;
                 }
 
-                candidates.Add((DistanceSquared(startWorldX, startWorldZ, row.Value.CenterX, row.Value.CenterZ), cell.Value, row.Key, false, false));
+                candidates.Add((DistanceSquared(startWorldX, startWorldZ, row.Value.CenterX, row.Value.CenterZ), cell.Value, row.Key, false, false, null));
             }
 
             if (person.HomeBuildingId.HasValue && HomeStashGrubCount(person) > 0 &&
@@ -1932,14 +2115,32 @@ namespace TheEmptying.Modules.People
             {
                 double homeWorldX = (homeBuilding.DoorCell.X + 0.5) * cellSize;
                 double homeWorldZ = (homeBuilding.DoorCell.Z + 0.5) * cellSize;
-                candidates.Add((DistanceSquared(startWorldX, startWorldZ, homeWorldX, homeWorldZ), homeBuilding.DoorCell, null, true, false));
+                candidates.Add((DistanceSquared(startWorldX, startWorldZ, homeWorldX, homeWorldZ), homeBuilding.DoorCell, null, true, false, null));
             }
 
             if (TryFindNearestReachableMound(selfId, startCell, maxDistanceMeters, out CellCoord moundApproach))
             {
                 double moundWorldX = (moundApproach.X + 0.5) * cellSize;
                 double moundWorldZ = (moundApproach.Z + 0.5) * cellSize;
-                candidates.Add((DistanceSquared(startWorldX, startWorldZ, moundWorldX, moundWorldZ), moundApproach, null, false, true));
+                candidates.Add((DistanceSquared(startWorldX, startWorldZ, moundWorldX, moundWorldZ), moundApproach, null, false, true, null));
+            }
+
+            // R23: loose grubs on the ground are food too, competing on distance like every other source - skip one already reserved for someone else.
+            foreach (KeyValuePair<EntityId, LooseItemState> row in _looseItemsModule.Items)
+            {
+                if (row.Value.ItemContentId != grubItemId || row.Value.Amount <= 0)
+                {
+                    continue;
+                }
+
+                if (_reservedCells.TryGetValue(row.Value.Cell, out EntityId reservedBy) && reservedBy != selfId)
+                {
+                    continue;
+                }
+
+                double looseWorldX = (row.Value.Cell.X + 0.5) * cellSize;
+                double looseWorldZ = (row.Value.Cell.Z + 0.5) * cellSize;
+                candidates.Add((DistanceSquared(startWorldX, startWorldZ, looseWorldX, looseWorldZ), row.Value.Cell, null, false, false, row.Key));
             }
 
             foreach (var candidate in candidates.OrderBy(c => c.DistanceSq))
@@ -1954,6 +2155,7 @@ namespace TheEmptying.Modules.People
                 zoneId = candidate.ZoneId;
                 isHome = candidate.IsHome;
                 isMound = candidate.IsMound;
+                looseItemId = candidate.LooseItemId;
                 return true;
             }
 
@@ -2831,6 +3033,8 @@ namespace TheEmptying.Modules.People
                 writer.WriteBool(state.TargetIsHome);
                 writer.WriteBool(state.TargetIsMound);
                 writer.WriteEntityId(state.TargetPondId ?? EntityId.None);
+                writer.WriteEntityId(state.TargetLooseItemId ?? EntityId.None);
+                writer.WriteEntityId(state.HaulingLooseItemId ?? EntityId.None);
                 writer.WriteBool(state.LastAteFromMound);
                 writer.WriteStringList(state.LikedSkillIds);
                 writer.WriteStringList(state.DislikedSkillIds);
@@ -2895,6 +3099,15 @@ namespace TheEmptying.Modules.People
                 state.TargetIsMound = reader.ReadBool();
                 EntityId targetPondRaw = reader.ReadEntityId();
                 state.TargetPondId = targetPondRaw.IsNone ? (EntityId?)null : targetPondRaw;
+
+                if (savedVersion >= 9)
+                {
+                    EntityId targetLooseRaw = reader.ReadEntityId();
+                    state.TargetLooseItemId = targetLooseRaw.IsNone ? (EntityId?)null : targetLooseRaw;
+                    EntityId haulingLooseRaw = reader.ReadEntityId();
+                    state.HaulingLooseItemId = haulingLooseRaw.IsNone ? (EntityId?)null : haulingLooseRaw;
+                }
+
                 state.LastAteFromMound = reader.ReadBool();
                 state.LikedSkillIds.AddRange(reader.ReadStringList());
                 state.DislikedSkillIds.AddRange(reader.ReadStringList());

@@ -590,6 +590,46 @@
             "maximum": 1,
             "category": "People",
             "description": "TEMPORARY placeholder (R13b). Debug: logs each person's goal, chosen target (and why) and any failure reason every time they decide their next action. On by default in the Editor."
+        },
+        {
+            "id": "setting.people.loose_item_haul_reach_meters",
+            "label": "Loose item haul reach",
+            "valueType": "Number",
+            "default": 100,
+            "minimum": 1,
+            "maximum": 1000,
+            "category": "People",
+            "description": "TEMPORARY placeholder (R23). How far a loose item pile may be from a person, in meters, for fair-game hauling work to consider it before gathering anything."
+        },
+        {
+            "id": "setting.people.hauling_pickup_time_unskilled_minutes",
+            "label": "Hauling pickup time (unskilled)",
+            "valueType": "Number",
+            "default": 2,
+            "minimum": 0.1,
+            "maximum": 120,
+            "category": "People",
+            "description": "TEMPORARY placeholder (R23). How long picking up a loose item pile takes, in game minutes, at Hauling skill 1."
+        },
+        {
+            "id": "setting.people.hauling_pickup_time_skilled_minutes",
+            "label": "Hauling pickup time (skilled)",
+            "valueType": "Number",
+            "default": 1,
+            "minimum": 0.1,
+            "maximum": 120,
+            "category": "People",
+            "description": "TEMPORARY placeholder (R23). How long picking up a loose item pile takes, in game minutes, at the midpoint Hauling skill level."
+        },
+        {
+            "id": "setting.people.hauling_pickup_time_master_minutes",
+            "label": "Hauling pickup time (master)",
+            "valueType": "Number",
+            "default": 0.5,
+            "minimum": 0.1,
+            "maximum": 120,
+            "category": "People",
+            "description": "TEMPORARY placeholder (R23). How long picking up a loose item pile takes, in game minutes, at Hauling skill 20."
         }
     ]
 }

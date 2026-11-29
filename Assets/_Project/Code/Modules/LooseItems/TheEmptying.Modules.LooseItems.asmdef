@@ -1,0 +1,18 @@
+{
+    "name": "TheEmptying.Modules.LooseItems",
+    "rootNamespace": "TheEmptying.Modules.LooseItems",
+    "references": [
+        "TheEmptying.Core",
+        "TheEmptying.Modules.Map",
+        "TheEmptying.Modules.Zones"
+    ],
+    "includePlatforms": [],
+    "excludePlatforms": [],
+    "allowUnsafeCode": false,
+    "overrideReferences": false,
+    "precompiledReferences": [],
+    "autoReferenced": true,
+    "defineConstraints": [],
+    "versionDefines": [],
+    "noEngineReferences": false
+}

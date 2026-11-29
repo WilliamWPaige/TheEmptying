@@ -13,6 +13,7 @@ using TheEmptying.Core.Startup;
 using TheEmptying.Core.Timekeeping;
 using TheEmptying.Modules.Buildings;
 using TheEmptying.Modules.Discovery;
+using TheEmptying.Modules.LooseItems;
 using TheEmptying.Modules.Map;
 using TheEmptying.Modules.People;
 using TheEmptying.Modules.Ponds;
@@ -106,6 +107,8 @@ namespace TheEmptying.Presentation
         private bool _itemIconsOverlayVisible = true;
         private PondsModule _pondsModule;
         private PondsPresenter _pondsPresenter;
+        private LooseItemsModule _looseItemsModule;
+        private LooseItemPresenter _looseItemPresenter;
         private DiscoveryModule _discoveryModule;
         private DiscoveriesWindowPresenter _discoveriesWindow;
         private Button _zonesButton;
@@ -367,6 +370,7 @@ namespace TheEmptying.Presentation
             _buildingsModule = modules.OfType<BuildingsModule>().First();
             _zonesModule = modules.OfType<ZonesModule>().First();
             _pondsModule = modules.OfType<PondsModule>().First();
+            _looseItemsModule = modules.OfType<LooseItemsModule>().First();
             _peopleModule = modules.OfType<PeopleModule>().First();
             _discoveryModule = modules.OfType<DiscoveryModule>().First();
             WireUpPersonDecisionLog();
@@ -489,6 +493,11 @@ namespace TheEmptying.Presentation
             _stockpileStackPresenter.Rebuild(_zonesModule);
             _stockpileStackPresenter.SetIconsVisible(_itemIconsOverlayVisible);
 
+            _looseItemPresenter = gameObject.AddComponent<LooseItemPresenter>();
+            _looseItemPresenter.Initialize(_simulation.Content, _simulation.Settings, _mapModule, _floatingOrigin, camera, _uiDocument.rootVisualElement);
+            _looseItemPresenter.Rebuild(_looseItemsModule);
+            _looseItemPresenter.SetIconsVisible(_itemIconsOverlayVisible);
+
             _worldSelection = gameObject.AddComponent<WorldSelectionPresenter>();
             _worldSelection.Initialize(
                 _peopleModule,
@@ -496,6 +505,7 @@ namespace TheEmptying.Presentation
                 _buildingsModule,
                 _zonesModule,
                 _pondsModule,
+                _looseItemsModule,
                 _simulation.Content,
                 _floatingOrigin,
                 _cameraController,
@@ -505,6 +515,7 @@ namespace TheEmptying.Presentation
                 _stockpileStackPresenter,
                 _worldMapView.Decorations,
                 _pondsPresenter,
+                _looseItemPresenter,
                 camera,
                 _uiDocument.rootVisualElement,
                 ShowToast);
@@ -658,6 +669,7 @@ namespace TheEmptying.Presentation
                 {
                     _itemIconsOverlayVisible = visible;
                     _stockpileStackPresenter?.SetIconsVisible(visible);
+                    _looseItemPresenter?.SetIconsVisible(visible);
                 });
         }
 
@@ -1357,6 +1369,7 @@ namespace TheEmptying.Presentation
                 _buildingsModule = modules.OfType<BuildingsModule>().First();
                 _zonesModule = modules.OfType<ZonesModule>().First();
                 _pondsModule = modules.OfType<PondsModule>().First();
+                _looseItemsModule = modules.OfType<LooseItemsModule>().First();
                 _peopleModule = modules.OfType<PeopleModule>().First();
                 if (_discoveryModule != null)
                 {
@@ -1378,8 +1391,11 @@ namespace TheEmptying.Presentation
                 _stockpileStackPresenter?.Rebind(_simulation.Content, _simulation.Settings);
                 _stockpileStackPresenter?.Rebuild(_zonesModule);
                 _stockpileStackPresenter?.SetIconsVisible(_itemIconsOverlayVisible);
+                _looseItemPresenter?.Rebind(_simulation.Content, _simulation.Settings, _mapModule);
+                _looseItemPresenter?.Rebuild(_looseItemsModule);
+                _looseItemPresenter?.SetIconsVisible(_itemIconsOverlayVisible);
                 _zoningMenu?.Rebind(_mapModule, _zonesModule, _simulation.Content, _simulation.Settings);
-                _worldSelection?.Rebind(_peopleModule, _mapModule, _buildingsModule, _zonesModule, _pondsModule, _simulation.Content);
+                _worldSelection?.Rebind(_peopleModule, _mapModule, _buildingsModule, _zonesModule, _pondsModule, _looseItemsModule, _simulation.Content);
                 _buildingPresenter?.Rebuild(_buildingsModule);
                 ShowSiteMarkerIfNotFounded();
                 BuildCheatMenu();

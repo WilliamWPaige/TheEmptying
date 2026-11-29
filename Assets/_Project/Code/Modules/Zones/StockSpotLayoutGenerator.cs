@@ -36,7 +36,7 @@ namespace TheEmptying.Modules.Zones
                 return new List<StockSpot>();
             }
 
-            return layoutId == ZonesModule.LayoutUniformId
+            List<StockSpot> spots = layoutId == ZonesModule.LayoutUniformId
                 ? GenerateUniform(paintedCells, cellSizeMeters, spotSizeMeters)
                 : GenerateNatural(
                     paintedCells,
@@ -48,6 +48,127 @@ namespace TheEmptying.Modules.Zones
                     naturalPatchMaxAngleDegrees,
                     naturalMaxPlacementAttempts,
                     random);
+
+            FillRemainingStraightSpots(spots, paintedCells, cellSizeMeters, spotSizeMeters);
+            return spots;
+        }
+
+        /// <summary>
+        /// R23: a final deterministic pass, run after either layout, that
+        /// places a single straight (unrotated) spot into every
+        /// spot-sized block of painted cells still free of any
+        /// already-placed spot - any origin, not just grid-aligned to the
+        /// painted area's bounds, so it catches whatever the Uniform grid
+        /// or Natural's random patches missed. This guarantees any shape
+        /// that passes the zoning menu's "at least one spot-sized square
+        /// fits" check always ends up with at least one real spot, even
+        /// when Natural's smallest patch (several spots together) can't
+        /// fit a tiny painted area at any rotation.
+        /// </summary>
+        private static void FillRemainingStraightSpots(List<StockSpot> spots, HashSet<CellCoord> paintedCells, double cellSizeMeters, double spotSizeMeters)
+        {
+            int span = (int)System.Math.Round(spotSizeMeters / cellSizeMeters);
+            if (span <= 0)
+            {
+                return;
+            }
+
+            var covered = new HashSet<CellCoord>();
+            foreach (StockSpot spot in spots)
+            {
+                covered.UnionWith(CellRasterizer.RasterizeRectangleToCells(spot.CenterX, spot.CenterZ, spotSizeMeters, spotSizeMeters, spot.RotationDegrees, cellSizeMeters));
+            }
+
+            foreach (CellCoord origin in paintedCells.OrderBy(c => c.X).ThenBy(c => c.Z))
+            {
+                var block = new List<CellCoord>(span * span);
+                bool fits = true;
+
+                for (int dx = 0; dx < span && fits; dx++)
+                {
+                    for (int dz = 0; dz < span && fits; dz++)
+                    {
+                        var cell = new CellCoord(origin.X + dx, origin.Z + dz);
+                        if (!paintedCells.Contains(cell) || covered.Contains(cell))
+                        {
+                            fits = false;
+                            break;
+                        }
+
+                        block.Add(cell);
+                    }
+                }
+
+                if (!fits)
+                {
+                    continue;
+                }
+
+                double centerX = (origin.X + span * 0.5) * cellSizeMeters;
+                double centerZ = (origin.Z + span * 0.5) * cellSizeMeters;
+
+                // R23: the cell check above (cell-center-inside-rectangle) can call a cell "free" even though a rotated existing spot's true square still reaches into it - a true geometric check against every existing spot is the only way to be sure a straight fill spot never actually overlaps a rotated one.
+                if (OverlapsAnyGeometrically(spots, centerX, centerZ, spotSizeMeters, 0, cellSizeMeters))
+                {
+                    continue;
+                }
+
+                spots.Add(new StockSpot { CenterX = centerX, CenterZ = centerZ, RotationDegrees = 0 });
+                covered.UnionWith(block);
+            }
+        }
+
+        /// <summary>True if the given spot-sized box would geometrically overlap (SAT, not cell rasterization) any spot already in the list - exact, so it also catches a near-miss the cell grid's center test would otherwise let through.</summary>
+        private static bool OverlapsAnyGeometrically(List<StockSpot> spots, double centerX, double centerZ, double sizeMeters, double rotationDegrees, double cellSizeMeters)
+        {
+            // A tiny safety margin (a hundredth of a cell) so two boxes that are merely edge-to-edge (touching, not overlapping) are never flagged, which would otherwise starve the fill pass on perfectly tiled areas.
+            double margin = cellSizeMeters * 0.01;
+
+            foreach (StockSpot existing in spots)
+            {
+                if (ObbsOverlap(centerX, centerZ, sizeMeters, rotationDegrees, existing.CenterX, existing.CenterZ, sizeMeters, existing.RotationDegrees, margin))
+                {
+                    return true;
+                }
+            }
+
+            return false;
+        }
+
+        /// <summary>Separating Axis Theorem for two centered squares/rectangles, one possibly rotated relative to the other - true if no separating axis exists (i.e. they overlap by more than margin).</summary>
+        private static bool ObbsOverlap(double cx1, double cz1, double size1, double rotation1Degrees, double cx2, double cz2, double size2, double rotation2Degrees, double margin)
+        {
+            double half1 = size1 * 0.5;
+            double half2 = size2 * 0.5;
+
+            (double a1x, double a1z) = AxisFor(rotation1Degrees);
+            (double a2x, double a2z) = AxisFor(rotation2Degrees);
+
+            double dx = cx2 - cx1;
+            double dz = cz2 - cz1;
+
+            // The two boxes' own local axes (each box's second axis is its first rotated 90 degrees) are the only candidate separating axes for two rectangles in 2D.
+            (double, double)[] axes = { (a1x, a1z), (-a1z, a1x), (a2x, a2z), (-a2z, a2x) };
+
+            foreach ((double ax, double az) in axes)
+            {
+                double distance = System.Math.Abs(dx * ax + dz * az);
+                double projected1 = System.Math.Abs(a1x * ax + a1z * az) * half1 + System.Math.Abs(-a1z * ax + a1x * az) * half1;
+                double projected2 = System.Math.Abs(a2x * ax + a2z * az) * half2 + System.Math.Abs(-a2z * ax + a2x * az) * half2;
+
+                if (distance > projected1 + projected2 - margin)
+                {
+                    return false;
+                }
+            }
+
+            return true;
+        }
+
+        private static (double X, double Z) AxisFor(double rotationDegrees)
+        {
+            double rad = rotationDegrees * System.Math.PI / 180.0;
+            return (System.Math.Cos(rad), System.Math.Sin(rad));
         }
 
         private static List<StockSpot> GenerateUniform(HashSet<CellCoord> paintedCells, double cellSizeMeters, double spotSizeMeters)
