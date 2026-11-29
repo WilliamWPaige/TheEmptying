@@ -617,6 +617,7 @@ namespace TheEmptying.Tests.EditMode.Modules
             Assert.AreEqual(a.TargetPondId, b.TargetPondId);
             Assert.AreEqual(a.TargetLooseItemId, b.TargetLooseItemId);
             Assert.AreEqual(a.HaulingLooseItemId, b.HaulingLooseItemId);
+            Assert.AreEqual(a.MoveOrderSourceZoneId, b.MoveOrderSourceZoneId);
             Assert.AreEqual(a.ForagingDeliveryZoneId, b.ForagingDeliveryZoneId);
             Assert.AreEqual(a.TargetIsHome, b.TargetIsHome);
             Assert.AreEqual(a.TargetIsMound, b.TargetIsMound);

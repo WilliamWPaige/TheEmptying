@@ -37,6 +37,7 @@ namespace TheEmptying.Presentation.Selection
         private readonly Action<string> _showToast;
 
         private bool _confirmingDelete;
+        private bool _changingMoveTarget;
 
         public EntityId Id => _id;
 
@@ -140,6 +141,8 @@ namespace TheEmptying.Presentation.Selection
                 style = { color = new Color(0.8f, 0.8f, 0.8f), marginBottom = 8 }
             });
 
+            container.Add(BuildItemOptionToggle("Stop incoming", zone.StopIncoming, value => _zonesModule.SetStopIncoming(_id, value)));
+
             IEnumerable<string> knownItemIds = zone.Spots
                 .SelectMany(s => s.Piles)
                 .Select(p => p.ItemContentId)
@@ -151,6 +154,154 @@ namespace TheEmptying.Presentation.Selection
             {
                 container.Add(BuildStockpileItemRow(zone, itemId));
             }
+
+            BuildMoveSection(container, zone);
+        }
+
+        /// <summary>R24: "Receiving from ..." for every stockpile currently moving into this one, then either the "Move to another stockpile" starter, the active/held order's own controls, or (while this zone is itself someone else's target) a short note that it can't start moving out.</summary>
+        private void BuildMoveSection(VisualElement container, ZoneState zone)
+        {
+            var section = new VisualElement { style = { marginTop = 10 } };
+
+            foreach (EntityId sourceId in _zonesModule.IncomingMoveSources(_id))
+            {
+                section.Add(new Label($"Receiving from {ZoneName(sourceId)}")
+                {
+                    style = { color = new Color(0.8f, 0.8f, 0.8f), whiteSpace = WhiteSpace.Normal, marginBottom = 2 }
+                });
+            }
+
+            if (zone.MoveOrder != null)
+            {
+                BuildActiveMoveOrderContent(section, zone.MoveOrder);
+            }
+            else if (!_zonesModule.CanStartMove(_id))
+            {
+                section.Add(new Label("Can't move out while another stockpile is moving into this one.")
+                {
+                    style = { color = new Color(0.7f, 0.7f, 0.7f), whiteSpace = WhiteSpace.Normal }
+                });
+            }
+            else
+            {
+                BuildStartMoveContent(section);
+            }
+
+            container.Add(section);
+        }
+
+        private void BuildStartMoveContent(VisualElement section)
+        {
+            section.Add(new Label("Move to another stockpile") { style = { color = Color.white, marginBottom = 4 } });
+
+            List<EntityId> eligible = _zonesModule.EligibleMoveTargets(_id).OrderBy(ZoneName, StringComparer.Ordinal).ToList();
+            if (eligible.Count == 0)
+            {
+                section.Add(new Label("No other stockpile to move to.") { style = { color = new Color(0.7f, 0.7f, 0.7f) } });
+                return;
+            }
+
+            var dropdown = new DropdownField(eligible.Select(ZoneName).ToList(), 0) { style = { marginBottom = 4 } };
+            section.Add(dropdown);
+            section.Add(new Button(() =>
+            {
+                if (_zonesModule.StartMove(_id, eligible[dropdown.index]))
+                {
+                    _onZoneChanged?.Invoke();
+                }
+            })
+            { text = "Move", style = { width = 90 } });
+        }
+
+        private void BuildActiveMoveOrderContent(VisualElement section, MoveOrderState order)
+        {
+            string targetName = ZoneName(order.TargetZoneId);
+
+            if (order.HoldReason == null)
+            {
+                section.Add(new Label($"Moving to {targetName}") { style = { color = Color.white, marginBottom = 4 } });
+                return;
+            }
+
+            section.Add(new Label($"Moving to {targetName} - on hold: {order.HoldReason}.")
+            {
+                style = { color = new Color(0.95f, 0.7f, 0.3f), whiteSpace = WhiteSpace.Normal, marginBottom = 4 }
+            });
+
+            if (_changingMoveTarget)
+            {
+                BuildChangeMoveTargetContent(section);
+                return;
+            }
+
+            var buttonRow = new VisualElement { style = { flexDirection = FlexDirection.Row, flexWrap = Wrap.Wrap } };
+            buttonRow.Add(new Button(() =>
+            {
+                _zonesModule.ResumeMove(_id);
+                _onZoneChanged?.Invoke();
+            })
+            { text = "Resume", style = { width = 90, marginRight = 6, marginBottom = 4 } });
+            buttonRow.Add(new Button(() =>
+            {
+                _changingMoveTarget = true;
+                _onZoneChanged?.Invoke();
+            })
+            { text = "Change target", style = { width = 110, marginRight = 6, marginBottom = 4 } });
+            buttonRow.Add(new Button(() =>
+            {
+                _zonesModule.CancelMove(_id);
+                _onZoneChanged?.Invoke();
+            })
+            { text = "Cancel", style = { width = 90, marginBottom = 4 } });
+            section.Add(buttonRow);
+        }
+
+        private void BuildChangeMoveTargetContent(VisualElement section)
+        {
+            List<EntityId> eligible = _zonesModule.EligibleMoveTargets(_id).OrderBy(ZoneName, StringComparer.Ordinal).ToList();
+
+            if (eligible.Count == 0)
+            {
+                section.Add(new Label("No other stockpile to move to.") { style = { color = new Color(0.7f, 0.7f, 0.7f), marginBottom = 4 } });
+                section.Add(new Button(() =>
+                {
+                    _changingMoveTarget = false;
+                    _onZoneChanged?.Invoke();
+                })
+                { text = "Back", style = { width = 90 } });
+                return;
+            }
+
+            var dropdown = new DropdownField(eligible.Select(ZoneName).ToList(), 0) { style = { marginBottom = 4 } };
+            section.Add(dropdown);
+
+            var buttonRow = new VisualElement { style = { flexDirection = FlexDirection.Row } };
+            buttonRow.Add(new Button(() =>
+            {
+                if (_zonesModule.ChangeMoveTarget(_id, eligible[dropdown.index]))
+                {
+                    _changingMoveTarget = false;
+                    _onZoneChanged?.Invoke();
+                }
+            })
+            { text = "Confirm", style = { width = 90, marginRight = 6 } });
+            buttonRow.Add(new Button(() =>
+            {
+                _changingMoveTarget = false;
+                _onZoneChanged?.Invoke();
+            })
+            { text = "Back", style = { width = 90 } });
+            section.Add(buttonRow);
+        }
+
+        private string ZoneName(EntityId zoneId)
+        {
+            if (!_zonesModule.TryGetZone(zoneId, out ZoneState zone))
+            {
+                return "a stockpile";
+            }
+
+            return string.IsNullOrEmpty(zone.Name) ? DisplayNameForZoneType(zone.ZoneTypeId) : zone.Name;
         }
 
         private VisualElement BuildStockpileItemRow(ZoneState zone, string itemId)

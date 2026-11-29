@@ -278,7 +278,7 @@ namespace TheEmptying.Modules.People
         public string Id => ModuleId;
         public int Version => 1;
         public IReadOnlyList<string> Dependencies { get; } = new[] { MapModule.ModuleId, BuildingsModule.ModuleId, ZonesModule.ModuleId, PondsModule.ModuleId, LooseItemsModule.ModuleId };
-        public int SectionVersion => 9;
+        public int SectionVersion => 10;
 
         /// <summary>Every current person's Id and state, in ascending entity index order.</summary>
         public IEnumerable<KeyValuePair<EntityId, PersonState>> People => _people.Rows();
@@ -1184,6 +1184,13 @@ namespace TheEmptying.Modules.People
             return dx * dx + dz * dz;
         }
 
+        /// <summary>R24: compares two cell-distances (loose pickup vs Move-order hauling work) on the same footing, without needing a path length for either.</summary>
+        private double DistanceSquaredBetweenCells(CellCoord a, CellCoord b)
+        {
+            double cellSize = _mapModule.CellSizeMeters;
+            return DistanceSquared((a.X + 0.5) * cellSize, (a.Z + 0.5) * cellSize, (b.X + 0.5) * cellSize, (b.Z + 0.5) * cellSize);
+        }
+
         private CellCoord? TryPickWanderTarget(SimRandom random, CellCoord current, double radiusMeters, double cellSizeMeters, EntityId selfId)
         {
             int radiusCells = Math.Max(1, (int)Math.Round(radiusMeters / cellSizeMeters));
@@ -1406,7 +1413,25 @@ namespace TheEmptying.Modules.People
 
             if (action.Kind == ActionKind.Haul)
             {
-                if (person.HaulingLooseItemId.HasValue && _looseItemsModule.TryGetItem(person.HaulingLooseItemId.Value, out LooseItemState pile) && pile.Amount > 0)
+                if (person.MoveOrderSourceZoneId.HasValue)
+                {
+                    // R24: taking from a Move order's source stockpile - unlike the loose-item case below, ForagingItemId and ForagingDeliveryZoneId (already preset to this order's target) are kept, so DecideNextAction's default case hands this straight to ForagingForStockpile with its delivery target already chosen.
+                    string itemId = person.ForagingItemId;
+                    if (!string.IsNullOrEmpty(itemId))
+                    {
+                        int wantToTake = Math.Max(0, ItemCarryAmount(itemId) - person.CarriedAmountOf(itemId));
+                        int taken = wantToTake > 0 ? _zonesModule.RemoveItemFromStockpile(person.MoveOrderSourceZoneId.Value, itemId, wantToTake) : 0;
+
+                        if (taken > 0)
+                        {
+                            person.AddCarried(itemId, taken);
+                            PostItemHeld(itemId);
+                        }
+                    }
+
+                    person.MoveOrderSourceZoneId = null;
+                }
+                else if (person.HaulingLooseItemId.HasValue && _looseItemsModule.TryGetItem(person.HaulingLooseItemId.Value, out LooseItemState pile) && pile.Amount > 0)
                 {
                     int carryCapacity = ItemCarryAmount(pile.ItemContentId);
                     int alreadyCarried = person.CarriedAmountOf(pile.ItemContentId);
@@ -1418,11 +1443,11 @@ namespace TheEmptying.Modules.People
                         person.AddCarried(pile.ItemContentId, amountToTake);
                         PostItemHeld(pile.ItemContentId);
                     }
-                }
 
-                // Clearing ForagingItemId (and leaving Goal at None) is enough - DecideNextAction's default case already hands anything now carried off to ForagingForStockpile, picking the right item itself.
-                person.HaulingLooseItemId = null;
-                person.ForagingItemId = string.Empty;
+                    // Clearing ForagingItemId (and leaving Goal at None) is enough - DecideNextAction's default case already hands anything now carried off to ForagingForStockpile, picking the right item itself.
+                    person.HaulingLooseItemId = null;
+                    person.ForagingItemId = string.Empty;
+                }
             }
         }
 
@@ -1488,6 +1513,10 @@ namespace TheEmptying.Modules.People
                     DecideHaulingLooseItem(id, person, tick);
                     return;
 
+                case PersonGoal.HaulingStockpileMove:
+                    DecideHaulingStockpileMove(id, person, tick);
+                    return;
+
                 default:
                     if (person.IsCarryingAnything)
                     {
@@ -1501,12 +1530,27 @@ namespace TheEmptying.Modules.People
                         return;
                     }
 
+                    // R24: loose pickups and Move-order hauling both come before gathering, nearest first - a tie favors the loose pickup.
                     CellCoord haulSearchCell = _mapModule.WorldToCell(person.WorldX, person.WorldZ);
-                    if (TryFindNearestLooseItemForHauling(id, haulSearchCell, out EntityId looseItemToHaul, out CellCoord looseItemCell))
+                    bool foundLoose = TryFindNearestLooseItemForHauling(id, haulSearchCell, out EntityId looseItemToHaul, out CellCoord looseItemCell);
+                    bool foundMove = TryFindNearestMoveOrderHaulingWork(id, haulSearchCell, out EntityId moveSourceZoneId, out EntityId moveTargetZoneId, out string moveItemId, out CellCoord moveApproachCell);
+
+                    if (foundLoose && (!foundMove || DistanceSquaredBetweenCells(haulSearchCell, looseItemCell) <= DistanceSquaredBetweenCells(haulSearchCell, moveApproachCell)))
                     {
                         person.HaulingLooseItemId = looseItemToHaul;
                         person.Goal = PersonGoal.HaulingLooseItem;
                         LogDecision(person, $"a loose item at {looseItemCell} is fair game - hauling it before gathering anything.");
+                        DecideNextAction(id, person, tick);
+                        return;
+                    }
+
+                    if (foundMove)
+                    {
+                        person.MoveOrderSourceZoneId = moveSourceZoneId;
+                        person.ForagingDeliveryZoneId = moveTargetZoneId;
+                        person.ForagingItemId = moveItemId;
+                        person.Goal = PersonGoal.HaulingStockpileMove;
+                        LogDecision(person, $"stockpile {moveSourceZoneId} has a move order needing {moveItemId} hauled to {moveTargetZoneId} - taking it on before gathering anything.");
                         DecideNextAction(id, person, tick);
                         return;
                     }
@@ -1946,6 +1990,118 @@ namespace TheEmptying.Modules.People
             };
 
             PostActionPerformed(ActionKind.Haul);
+        }
+
+        /// <summary>
+        /// R24: fair-game Move-order hauling work - the nearest active
+        /// (not held) Move order this person can reach, that still holds
+        /// an item its target currently accepts, picking that item and an
+        /// approach cell next to the source spot RemoveItemFromStockpile
+        /// would actually take from (same rule as eating from a
+        /// stockpile). Nearest by the source zone's centroid, same as
+        /// TryFindNearestStockpileWithRoom.
+        /// </summary>
+        private bool TryFindNearestMoveOrderHaulingWork(EntityId selfId, CellCoord startCell, out EntityId sourceZoneId, out EntityId targetZoneId, out string itemContentId, out CellCoord approachCell)
+        {
+            sourceZoneId = default;
+            targetZoneId = default;
+            itemContentId = null;
+            approachCell = default;
+
+            double maxDistanceMeters = _settings.Get(PathfindingMaxDistanceMetersSettingId);
+            double cellSize = _mapModule.CellSizeMeters;
+            double startWorldX = (startCell.X + 0.5) * cellSize;
+            double startWorldZ = (startCell.Z + 0.5) * cellSize;
+            SimRandom random = _randomService.GetStream(ActionsStreamName);
+
+            List<KeyValuePair<EntityId, ZoneState>> ordered = _zonesModule.Stockpiles
+                .Where(row => row.Value.MoveOrder != null && row.Value.MoveOrder.HoldReason == null)
+                .OrderBy(row => DistanceSquared(startWorldX, startWorldZ, row.Value.CenterX, row.Value.CenterZ))
+                .ToList();
+
+            foreach (KeyValuePair<EntityId, ZoneState> row in ordered)
+            {
+                EntityId candidateTargetId = row.Value.MoveOrder.TargetZoneId;
+                if (!_zonesModule.TryFindMovableItem(row.Key, candidateTargetId, out string candidateItemId))
+                {
+                    continue;
+                }
+
+                CellCoord? cell = TryPickApproachCellForEating(row.Key, row.Value, candidateItemId, random, cellSize, selfId);
+                if (!cell.HasValue)
+                {
+                    continue;
+                }
+
+                List<CellCoord> path = CellPathFinder.FindPath(startCell, cell.Value, maxDistanceMeters, cellSize, CellTraversalCost);
+                if (path == null)
+                {
+                    continue;
+                }
+
+                sourceZoneId = row.Key;
+                targetZoneId = candidateTargetId;
+                itemContentId = candidateItemId;
+                approachCell = cell.Value;
+                return true;
+            }
+
+            return false;
+        }
+
+        private void DecideHaulingStockpileMove(EntityId id, PersonState person, long tick)
+        {
+            string itemId = person.ForagingItemId;
+
+            // R24: MoveOrderSourceZoneId is cleared the instant a pickup Haul action completes (see ApplyActionCompletionEffects), on the way to handing off to ForagingForStockpile for delivery - reaching here right after that, now carrying the item, means exactly that handoff: Goal drops to None (keeping ForagingItemId/ForagingDeliveryZoneId, already preset to this order's target) and DecideNextAction's default case picks ForagingForStockpile straight back up. Reaching here with nothing carried means the source/order was never usable to begin with - a genuine give-up, clearing every field.
+            if (!person.MoveOrderSourceZoneId.HasValue)
+            {
+                if (!string.IsNullOrEmpty(itemId) && person.CarriedAmountOf(itemId) > 0)
+                {
+                    person.Goal = PersonGoal.None;
+                    DecideNextAction(id, person, tick);
+                    return;
+                }
+
+                LogDecision(person, "the stockpile move's source has nothing left to take - back to whatever comes next.");
+                person.ForagingItemId = string.Empty;
+                person.ForagingDeliveryZoneId = null;
+                person.Goal = PersonGoal.None;
+                DecideNextAction(id, person, tick);
+                return;
+            }
+
+            if (!_zonesModule.TryGetZone(person.MoveOrderSourceZoneId.Value, out ZoneState source) || string.IsNullOrEmpty(itemId) || _zonesModule.GetStockpileItemInfo(person.MoveOrderSourceZoneId.Value, itemId).Amount <= 0)
+            {
+                LogDecision(person, "the stockpile move's source is gone - back to whatever comes next.");
+                person.MoveOrderSourceZoneId = null;
+                person.ForagingItemId = string.Empty;
+                person.ForagingDeliveryZoneId = null;
+                person.Goal = PersonGoal.None;
+                DecideNextAction(id, person, tick);
+                return;
+            }
+
+            EntityId sourceZoneId = person.MoveOrderSourceZoneId.Value;
+            CellCoord currentCell = _mapModule.WorldToCell(person.WorldX, person.WorldZ);
+
+            if (IsInsideZone(currentCell, sourceZoneId))
+            {
+                LogDecision(person, $"taking {itemId} from the stockpile to move it to another stockpile.");
+                StartHaulingAction(id, person, tick, "Taking goods to move to another stockpile.");
+                return;
+            }
+
+            CellCoord? approachCell = TryPickApproachCellForEating(sourceZoneId, source, itemId, _randomService.GetStream(ActionsStreamName), _mapModule.CellSizeMeters, id);
+            if (!approachCell.HasValue)
+            {
+                LogDecision(person, "no free cell at the stockpile to pick up from - waiting for a spot to free up.");
+                StartWaitingForSpot(id, person, tick);
+                return;
+            }
+
+            LogDecision(person, $"walking to {approachCell.Value} to pick up {itemId} to move.");
+            StartWalk(id, person, approachCell.Value, "Off to pick up goods to move to another stockpile.", tick);
         }
 
         private bool TryStartOrWalkToMound(EntityId id, PersonState person, CellCoord currentCell, double maxDistanceMeters, long tick)
@@ -3035,6 +3191,7 @@ namespace TheEmptying.Modules.People
                 writer.WriteEntityId(state.TargetPondId ?? EntityId.None);
                 writer.WriteEntityId(state.TargetLooseItemId ?? EntityId.None);
                 writer.WriteEntityId(state.HaulingLooseItemId ?? EntityId.None);
+                writer.WriteEntityId(state.MoveOrderSourceZoneId ?? EntityId.None);
                 writer.WriteBool(state.LastAteFromMound);
                 writer.WriteStringList(state.LikedSkillIds);
                 writer.WriteStringList(state.DislikedSkillIds);
@@ -3106,6 +3263,12 @@ namespace TheEmptying.Modules.People
                     state.TargetLooseItemId = targetLooseRaw.IsNone ? (EntityId?)null : targetLooseRaw;
                     EntityId haulingLooseRaw = reader.ReadEntityId();
                     state.HaulingLooseItemId = haulingLooseRaw.IsNone ? (EntityId?)null : haulingLooseRaw;
+                }
+
+                if (savedVersion >= 10)
+                {
+                    EntityId moveOrderSourceRaw = reader.ReadEntityId();
+                    state.MoveOrderSourceZoneId = moveOrderSourceRaw.IsNone ? (EntityId?)null : moveOrderSourceRaw;
                 }
 
                 state.LastAteFromMound = reader.ReadBool();

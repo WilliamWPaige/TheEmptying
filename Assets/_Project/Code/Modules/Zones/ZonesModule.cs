@@ -7,6 +7,8 @@ using TheEmptying.Core.Events;
 using TheEmptying.Core.Modules;
 using TheEmptying.Core.Randomness;
 using TheEmptying.Core.Saves;
+using TheEmptying.Core.Scheduling;
+using TheEmptying.Core.Timekeeping;
 using TheEmptying.Modules.Buildings;
 using TheEmptying.Modules.Map;
 using TheEmptying.Modules.Ponds;
@@ -70,6 +72,9 @@ namespace TheEmptying.Modules.Zones
         /// <summary>R15b: posted whenever a zone is placed - feeds the discovery system.</summary>
         private const string ZonePlacedEventId = "event.zones.placed";
 
+        /// <summary>R24: how often (in ticks) every stockpile's active Move order is re-checked for "finished" (source empty) or "newly held" (target full, gone, or refuses everything left) - once a game minute is frequent enough for a player-facing popup without scanning every zone every tick.</summary>
+        private const string MoveOrderStatusSystemId = "zones.move_order_status";
+
         private readonly MapModule _mapModule;
         private readonly BuildingsModule _buildingsModule;
         private readonly PondsModule _pondsModule;
@@ -89,7 +94,7 @@ namespace TheEmptying.Modules.Zones
 
         public string Id => ModuleId;
         public int Version => 1;
-        public int SectionVersion => 5;
+        public int SectionVersion => 6;
         public IReadOnlyList<string> Dependencies { get; } = new[] { MapModule.ModuleId, BuildingsModule.ModuleId, PondsModule.ModuleId };
 
         public IEnumerable<KeyValuePair<EntityId, ZoneState>> Zones => _zones.Rows();
@@ -103,6 +108,12 @@ namespace TheEmptying.Modules.Zones
         /// <summary>Every existing zone's name - for the zoning menu's default-naming rule.</summary>
         public IEnumerable<string> ZoneNames => _zones.Rows().Select(r => r.Value.Name).Where(n => n != null);
 
+        /// <summary>R24: fires once when a stockpile's Move order finishes because its source is now completely empty - the source zone's id. Presentation shows a "Finished moving from ..." popup.</summary>
+        public event Action<EntityId> MoveOrderFinished;
+
+        /// <summary>R24: fires once when a stockpile's Move order newly goes on hold (it was running, and now the target can't take anything left) - the source zone's id and a short, player-facing reason. Presentation shows a popup; the info window shows the same reason until the player chooses Resume, Change target or Cancel.</summary>
+        public event Action<EntityId, string> MoveOrderHeld;
+
         public void Initialize(ModuleContext context)
         {
             _entities = context.Entities;
@@ -111,6 +122,8 @@ namespace TheEmptying.Modules.Zones
             _randomService = context.RandomService;
             _context = context;
             _zones = new EntityTable<ZoneState>(_entities);
+
+            context.RegisterSystem(new MoveOrderStatusSystem(this), interval: CalendarConstants.TicksPerMinute, offset: 0, order: 0);
         }
 
         public void Shutdown()
@@ -327,6 +340,204 @@ namespace TheEmptying.Modules.Zones
             GetOrCreateEntry(zone, itemContentId).DontStore = dontStore;
         }
 
+        /// <summary>R24: independent of the per-item options - while on, this stockpile refuses every incoming delivery, as if every item were Don't store. Turned on automatically by StartMove; otherwise a plain player toggle, settable at any time.</summary>
+        public void SetStopIncoming(EntityId zoneId, bool stopIncoming)
+        {
+            if (_zones.TryGet(zoneId, out ZoneState zone))
+            {
+                zone.StopIncoming = stopIncoming;
+            }
+        }
+
+        #region Move orders
+
+        /// <summary>Every other stockpile this zone could start moving to right now: not itself, and not currently moving out itself (several sources may already target the same candidate - that's fine, only a chain is forbidden).</summary>
+        public IEnumerable<EntityId> EligibleMoveTargets(EntityId sourceId)
+        {
+            foreach (KeyValuePair<EntityId, ZoneState> row in Stockpiles)
+            {
+                if (row.Key != sourceId && row.Value.MoveOrder == null)
+                {
+                    yield return row.Key;
+                }
+            }
+        }
+
+        /// <summary>False while this zone is already moving out, or while it's currently the target of someone else's active Move order (a target can't start moving out - no chains).</summary>
+        public bool CanStartMove(EntityId zoneId)
+        {
+            return _zones.TryGet(zoneId, out ZoneState zone) && zone.ZoneTypeId == StockpileTypeId && zone.MoveOrder == null && !IsMoveTargetOfAnyOrder(zoneId);
+        }
+
+        /// <summary>Every stockpile currently moving into this one (its Move order's target is this zone) - the info window's "Receiving from ..." lines. Several at once are allowed.</summary>
+        public IEnumerable<EntityId> IncomingMoveSources(EntityId targetZoneId)
+        {
+            return Stockpiles.Where(row => row.Value.MoveOrder != null && row.Value.MoveOrder.TargetZoneId == targetZoneId).Select(row => row.Key);
+        }
+
+        private bool IsMoveTargetOfAnyOrder(EntityId zoneId)
+        {
+            return Stockpiles.Any(row => row.Value.MoveOrder != null && row.Value.MoveOrder.TargetZoneId == zoneId);
+        }
+
+        /// <summary>
+        /// R24: starts a new Move order from sourceId to targetId and turns
+        /// on Stop incoming for the source. Refused (no change made) if
+        /// either id isn't a real stockpile, they're the same zone, the
+        /// source is already moving something out, the target is itself
+        /// moving out (no chains), or the source is currently the target
+        /// of someone else's move (a target can't start moving out).
+        /// </summary>
+        public bool StartMove(EntityId sourceId, EntityId targetId)
+        {
+            if (sourceId == targetId
+                || !_zones.TryGet(sourceId, out ZoneState source) || source.ZoneTypeId != StockpileTypeId
+                || !_zones.TryGet(targetId, out ZoneState target) || target.ZoneTypeId != StockpileTypeId
+                || source.MoveOrder != null
+                || target.MoveOrder != null
+                || IsMoveTargetOfAnyOrder(sourceId))
+            {
+                return false;
+            }
+
+            source.MoveOrder = new MoveOrderState { TargetZoneId = targetId };
+            source.StopIncoming = true;
+            return true;
+        }
+
+        /// <summary>R24: redirects a held (or running) order to a new target and clears any hold - "Change target" in the info window. Refused (no change made) under the same conditions as StartMove's target checks.</summary>
+        public bool ChangeMoveTarget(EntityId sourceId, EntityId newTargetId)
+        {
+            if (sourceId == newTargetId
+                || !_zones.TryGet(sourceId, out ZoneState source) || source.MoveOrder == null
+                || !_zones.TryGet(newTargetId, out ZoneState newTarget) || newTarget.ZoneTypeId != StockpileTypeId
+                || newTarget.MoveOrder != null)
+            {
+                return false;
+            }
+
+            source.MoveOrder.TargetZoneId = newTargetId;
+            source.MoveOrder.HoldReason = null;
+            return true;
+        }
+
+        /// <summary>R24: "Resume" in the info window - tries the same target again now, by simply clearing the hold; the next status check (or hauling search) re-judges it fresh.</summary>
+        public void ResumeMove(EntityId sourceId)
+        {
+            if (_zones.TryGet(sourceId, out ZoneState source) && source.MoveOrder != null)
+            {
+                source.MoveOrder.HoldReason = null;
+            }
+        }
+
+        /// <summary>R24: "Cancel" in the info window - drops the order entirely. Stop incoming is left as it is (the player turns it off separately).</summary>
+        public void CancelMove(EntityId sourceId)
+        {
+            if (_zones.TryGet(sourceId, out ZoneState source))
+            {
+                source.MoveOrder = null;
+            }
+        }
+
+        /// <summary>The first item (in ordinal order, for determinism) this source currently stores any of that the target would currently accept (not Don't store there, and has room) - what a Move order's hauler takes next, and whether there's still anything a held order could resume into.</summary>
+        public bool TryFindMovableItem(EntityId sourceId, EntityId targetId, out string itemContentId)
+        {
+            itemContentId = null;
+            if (!_zones.TryGet(sourceId, out ZoneState source) || !_zones.TryGet(targetId, out ZoneState target) || target.ZoneTypeId != StockpileTypeId)
+            {
+                return false;
+            }
+
+            foreach (string candidateItemId in DistinctStoredItemIds(source))
+            {
+                if (target.StockpileItems.TryGetValue(candidateItemId, out StockpileItemEntry entry) && entry.DontStore)
+                {
+                    continue;
+                }
+
+                if (GetRemainingRoomForItem(targetId, candidateItemId) <= 0)
+                {
+                    continue;
+                }
+
+                itemContentId = candidateItemId;
+                return true;
+            }
+
+            return false;
+        }
+
+        private static IEnumerable<string> DistinctStoredItemIds(ZoneState zone)
+        {
+            return zone.Spots.SelectMany(s => s.Piles).Where(p => p.AmountStored > 0).Select(p => p.ItemContentId).Distinct().OrderBy(id => id, StringComparer.Ordinal);
+        }
+
+        /// <summary>R24: checked on a short recurring interval (MoveOrderStatusSystem) for every active Move order - fires the "finished" or "newly held" events the moment either becomes true. A held order is never auto-resumed here; it stays held until the player chooses.</summary>
+        private void RecomputeMoveOrderStatuses()
+        {
+            foreach (KeyValuePair<EntityId, ZoneState> row in Stockpiles.ToList())
+            {
+                ZoneState zone = row.Value;
+                MoveOrderState order = zone.MoveOrder;
+                if (order == null || order.HoldReason != null)
+                {
+                    continue;
+                }
+
+                if (GetTotalStoredAmount(row.Key) <= 0)
+                {
+                    zone.MoveOrder = null;
+                    MoveOrderFinished?.Invoke(row.Key);
+                    continue;
+                }
+
+                string holdReason = ComputeHoldReason(row.Key, zone, order.TargetZoneId);
+                if (holdReason != null)
+                {
+                    order.HoldReason = holdReason;
+                    MoveOrderHeld?.Invoke(row.Key, holdReason);
+                }
+            }
+        }
+
+        private string ComputeHoldReason(EntityId sourceId, ZoneState source, EntityId targetId)
+        {
+            if (!_zones.TryGet(targetId, out ZoneState target) || target.ZoneTypeId != StockpileTypeId)
+            {
+                return "no longer exists";
+            }
+
+            if (target.StopIncoming)
+            {
+                return "isn't accepting deliveries right now";
+            }
+
+            if (TryFindMovableItem(sourceId, targetId, out _))
+            {
+                return null;
+            }
+
+            List<string> storedItemIds = DistinctStoredItemIds(source).ToList();
+            bool everyItemRefused = storedItemIds.Count > 0 && storedItemIds.All(itemId => target.StockpileItems.TryGetValue(itemId, out StockpileItemEntry entry) && entry.DontStore);
+            return everyItemRefused ? "refuses everything left to move" : "is full";
+        }
+
+        private sealed class MoveOrderStatusSystem : ISimSystem
+        {
+            private readonly ZonesModule _module;
+
+            public MoveOrderStatusSystem(ZonesModule module)
+            {
+                _module = module;
+            }
+
+            public string Id => MoveOrderStatusSystemId;
+
+            public void Update(long tick) => _module.RecomputeMoveOrderStatuses();
+        }
+
+        #endregion
+
         /// <summary>R13/R20/R22: removes up to amount of this item, taking from the least-full pile first (anywhere in the stockpile) and spilling into the next least-full pile if that one empties before amount is satisfied; returns how much was actually removed, never more than what's stored. An emptied pile is removed, freeing its quarters for the next pile.</summary>
         public int RemoveItemFromStockpile(EntityId zoneId, string itemContentId, int amount)
         {
@@ -390,6 +601,11 @@ namespace TheEmptying.Modules.Zones
                 return (0, amountRequested, "Unknown item.");
             }
 
+            if (zone.StopIncoming)
+            {
+                return (0, amountRequested, "Stop incoming is set for this stockpile.");
+            }
+
             bool dontStore = zone.StockpileItems.TryGetValue(itemContentId, out StockpileItemEntry blockEntry) && blockEntry.DontStore;
             if (dontStore)
             {
@@ -424,6 +640,11 @@ namespace TheEmptying.Modules.Zones
             }
 
             if (!_content.TryGet(BuiltInContentTypes.ItemTypeName, itemContentId, out ContentEntry entry) || !(entry.Definition is ItemContent item))
+            {
+                return 0;
+            }
+
+            if (zone.StopIncoming)
             {
                 return 0;
             }
@@ -991,6 +1212,30 @@ namespace TheEmptying.Modules.Zones
                 writer.WriteString(zone.LayoutId ?? string.Empty);
                 WriteSpots(writer, zone);
                 WriteStockpileItems(writer, zone);
+                WriteMoveOrderState(writer, zone);
+            }
+        }
+
+        private static void WriteMoveOrderState(SaveWriter writer, ZoneState zone)
+        {
+            writer.WriteBool(zone.StopIncoming);
+            writer.WriteBool(zone.MoveOrder != null);
+            if (zone.MoveOrder != null)
+            {
+                writer.WriteEntityId(zone.MoveOrder.TargetZoneId);
+                writer.WriteString(zone.MoveOrder.HoldReason ?? string.Empty);
+            }
+        }
+
+        private static void ReadMoveOrderState(SaveReader reader, ZoneState zone)
+        {
+            zone.StopIncoming = reader.ReadBool();
+            bool hasOrder = reader.ReadBool();
+            if (hasOrder)
+            {
+                EntityId targetZoneId = reader.ReadEntityId();
+                string holdReason = reader.ReadString();
+                zone.MoveOrder = new MoveOrderState { TargetZoneId = targetZoneId, HoldReason = string.IsNullOrEmpty(holdReason) ? null : holdReason };
             }
         }
 
@@ -1057,6 +1302,11 @@ namespace TheEmptying.Modules.Zones
                         ReadSpots(reader, zone);
                         ReadStockpileItems(reader, zone, savedVersion);
                     }
+                }
+
+                if (savedVersion >= 6)
+                {
+                    ReadMoveOrderState(reader, zone);
                 }
 
                 _zones.Add(id, zone);

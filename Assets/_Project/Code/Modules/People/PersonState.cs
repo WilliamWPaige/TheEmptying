@@ -128,6 +128,9 @@ namespace TheEmptying.Modules.People
         /// <summary>R23: the loose item pile currently being walked to/picked up, while HaulingLooseItem; null otherwise.</summary>
         public EntityId? HaulingLooseItemId { get; set; }
 
+        /// <summary>R24: the stockpile a Move order's hauler is currently walking to/taking from, while HaulingStockpileMove; null otherwise. The item being taken and its delivery target are ForagingItemId/ForagingDeliveryZoneId, preset before the walk so the handoff to ForagingForStockpile goes straight to the order's target.</summary>
+        public EntityId? MoveOrderSourceZoneId { get; set; }
+
         /// <summary>R13: skills this person likes doing - rolled once at creation from the world seed. Never overlaps DislikedSkillIds.</summary>
         public List<string> LikedSkillIds { get; } = new List<string>();
 

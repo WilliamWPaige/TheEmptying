@@ -25,6 +25,9 @@ namespace TheEmptying.Modules.People
         SeekingWater,
 
         /// <summary>R23: work, chosen while not hungry/thirsty, in preference to gathering: walk to the nearest loose item a stockpile currently accepts, pick it up, then hand off to ForagingForStockpile to deliver it.</summary>
-        HaulingLooseItem
+        HaulingLooseItem,
+
+        /// <summary>R24: work, chosen while not hungry/thirsty, in preference to gathering (and compared against HaulingLooseItem work, nearest first): walk to an active Move order's source, take up to carry amount of one item the target accepts, then hand off to ForagingForStockpile (its delivery target preset to the order's target) to deliver it.</summary>
+        HaulingStockpileMove
     }
 }

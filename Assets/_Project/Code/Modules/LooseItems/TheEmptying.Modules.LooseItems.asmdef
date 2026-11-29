@@ -4,6 +4,8 @@
     "references": [
         "TheEmptying.Core",
         "TheEmptying.Modules.Map",
+        "TheEmptying.Modules.Buildings",
+        "TheEmptying.Modules.Ponds",
         "TheEmptying.Modules.Zones"
     ],
     "includePlatforms": [],

@@ -5,7 +5,9 @@ using TheEmptying.Core.Content;
 using TheEmptying.Core.Entities;
 using TheEmptying.Core.Modules;
 using TheEmptying.Core.Saves;
+using TheEmptying.Modules.Buildings;
 using TheEmptying.Modules.Map;
+using TheEmptying.Modules.Ponds;
 using TheEmptying.Modules.Zones;
 
 namespace TheEmptying.Modules.LooseItems
@@ -15,8 +17,9 @@ namespace TheEmptying.Modules.LooseItems
     /// drops when no stockpile will take it. Each pile is one item type
     /// and an amount, at one cell; fair game for anyone to pick up (to
     /// eat, if it's food, or to haul to a stockpile that accepts it).
-    /// Depends on Zones only, to keep a dropped pile out of any
-    /// stockpile's painted cells.
+    /// R24: a dropped pile must land on a free, walkable cell - never pond
+    /// water, a building, or inside a stockpile - so it also depends on
+    /// Map and Ponds for that check, and Buildings for its own.
     /// </summary>
     public sealed class LooseItemsModule : IModule, ISaveableModule
     {
@@ -25,20 +28,26 @@ namespace TheEmptying.Modules.LooseItems
         /// <summary>Placeholder. How many cells out DropItem searches for a free cell before falling back to the cell it was asked to drop near, regardless.</summary>
         public const string DropSearchRadiusCellsSettingId = "setting.loose_items.drop_search_radius_cells";
 
+        private readonly MapModule _mapModule;
+        private readonly BuildingsModule _buildingsModule;
+        private readonly PondsModule _pondsModule;
         private readonly ZonesModule _zonesModule;
         private EntityRegistry _entities;
         private SettingsRegistry _settings;
         private EntityTable<LooseItemState> _items;
 
-        public LooseItemsModule(ZonesModule zonesModule)
+        public LooseItemsModule(MapModule mapModule, BuildingsModule buildingsModule, PondsModule pondsModule, ZonesModule zonesModule)
         {
+            _mapModule = mapModule ?? throw new ArgumentNullException(nameof(mapModule));
+            _buildingsModule = buildingsModule ?? throw new ArgumentNullException(nameof(buildingsModule));
+            _pondsModule = pondsModule ?? throw new ArgumentNullException(nameof(pondsModule));
             _zonesModule = zonesModule ?? throw new ArgumentNullException(nameof(zonesModule));
         }
 
         public string Id => ModuleId;
         public int Version => 1;
         public int SectionVersion => 1;
-        public IReadOnlyList<string> Dependencies { get; } = new[] { ZonesModule.ModuleId };
+        public IReadOnlyList<string> Dependencies { get; } = new[] { MapModule.ModuleId, BuildingsModule.ModuleId, PondsModule.ModuleId, ZonesModule.ModuleId };
 
         /// <summary>Every current loose pile's Id and state, in ascending entity index order - for Presentation, the info window and fair-game work selection.</summary>
         public IEnumerable<KeyValuePair<EntityId, LooseItemState>> Items => _items.Rows();
@@ -57,15 +66,16 @@ namespace TheEmptying.Modules.LooseItems
         }
 
         /// <summary>
-        /// R23: drops amount of this item on the ground, as near to
+        /// R23/R24: drops amount of this item on the ground, as near to
         /// nearCell as possible. Searches outward, ring by ring, for the
-        /// nearest cell that isn't inside any stockpile: a cell already
-        /// holding this same item merges into it; a cell holding a
-        /// different item is skipped (the next nearest free cell is
-        /// used instead); an empty, non-stockpile cell starts a new
-        /// pile. Falls back to nearCell itself, stockpile or not, if
-        /// nothing better turns up within the search radius - goods
-        /// must never simply vanish.
+        /// nearest cell that's free and walkable by the same rule as
+        /// walking (never pond water or a building) and isn't inside any
+        /// stockpile: a cell already holding this same item merges into
+        /// it; a cell holding a different item is skipped (the next
+        /// nearest free cell is used instead); an empty, eligible cell
+        /// starts a new pile. Falls back to nearCell itself, eligible or
+        /// not, if nothing better turns up within the search radius -
+        /// goods must never simply vanish.
         /// </summary>
         public EntityId DropItem(string itemContentId, int amount, CellCoord nearCell)
         {
@@ -73,7 +83,7 @@ namespace TheEmptying.Modules.LooseItems
 
             foreach (CellCoord candidate in CellsByDistance(nearCell, maxRadius))
             {
-                if (IsInsideAnyStockpile(candidate))
+                if (!IsFreeToDropOn(candidate))
                 {
                     continue;
                 }
@@ -137,6 +147,12 @@ namespace TheEmptying.Modules.LooseItems
             id = default;
             state = null;
             return false;
+        }
+
+        /// <summary>R24: the same rule as walking (free, not blocked by a building, never pond water), plus never inside a stockpile.</summary>
+        private bool IsFreeToDropOn(CellCoord cell)
+        {
+            return _mapModule.IsCellFree(cell) && !_buildingsModule.IsCellBlocked(cell) && !_pondsModule.TryGetPondAt(cell, out _) && !IsInsideAnyStockpile(cell);
         }
 
         private bool IsInsideAnyStockpile(CellCoord cell)

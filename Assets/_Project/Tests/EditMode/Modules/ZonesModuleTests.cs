@@ -8,6 +8,7 @@ using TheEmptying.Core.Entities;
 using TheEmptying.Core.Modules;
 using TheEmptying.Core.Saves;
 using TheEmptying.Core.Startup;
+using TheEmptying.Core.Timekeeping;
 using TheEmptying.Modules.Buildings;
 using TheEmptying.Modules.Map;
 using TheEmptying.Modules.Ponds;
@@ -607,6 +608,216 @@ namespace TheEmptying.Tests.EditMode.Modules
             Assert.AreEqual(15, removed);
             Assert.IsFalse(leastFullSpot.Piles.Contains(leastFullPile), "An emptied pile should be removed, freeing its quarters.");
             Assert.AreEqual(35, fullerPile.AmountStored);
+        }
+
+        #endregion
+
+        #region Stop incoming and Move orders
+
+        [Test]
+        public void SetStopIncoming_RefusesEveryItem_ButLeavesPerItemOptionsUnchanged()
+        {
+            using var core = new TempCoreContentCopy();
+            (_, MapModule map, _, _, ZonesModule zones) = BuildNewGame(core);
+            EntityId zoneId = zones.CreateZone(ZonesModule.StockpileTypeId, "Stockpile Zone", "#3DA5D9", RectCells(map, map.WorldWidthMeters * 0.5, map.WorldDepthMeters * 0.5, 4, 4), ZonesModule.LayoutUniformId);
+            zones.SetStoreOnly(zoneId, "item.grub", true);
+
+            zones.SetStopIncoming(zoneId, true);
+
+            (int added, int didNotFit, string reason) = zones.TryAddItemToStockpile(zoneId, "item.grub", 10);
+            Assert.AreEqual(0, added);
+            Assert.AreEqual(10, didNotFit);
+            Assert.IsNotEmpty(reason);
+            Assert.AreEqual(0, zones.GetRemainingRoomForItem(zoneId, "item.grub"));
+
+            (_, bool storeOnly, bool dontStore) = zones.GetStockpileItemInfo(zoneId, "item.grub");
+            Assert.IsTrue(storeOnly, "Stop incoming must never touch the per-item options.");
+            Assert.IsFalse(dontStore);
+
+            zones.SetStopIncoming(zoneId, false);
+            (int addedAfter, int didNotFitAfter, _) = zones.TryAddItemToStockpile(zoneId, "item.grub", 10);
+            Assert.AreEqual(10, addedAfter);
+            Assert.AreEqual(0, didNotFitAfter);
+        }
+
+        [Test]
+        public void StartMove_TurnsOnStopIncoming_ForTheSource()
+        {
+            using var core = new TempCoreContentCopy();
+            (_, MapModule map, _, _, ZonesModule zones) = BuildNewGame(core);
+            EntityId sourceId = zones.CreateZone(ZonesModule.StockpileTypeId, "Source", "#3DA5D9", RectCells(map, map.WorldWidthMeters * 0.4, map.WorldDepthMeters * 0.5, 4, 4), ZonesModule.LayoutUniformId);
+            EntityId targetId = zones.CreateZone(ZonesModule.StockpileTypeId, "Target", "#3DA5D9", RectCells(map, map.WorldWidthMeters * 0.6, map.WorldDepthMeters * 0.5, 4, 4), ZonesModule.LayoutUniformId);
+            zones.TryAddItemToStockpile(sourceId, "item.grub", 10);
+
+            Assert.IsTrue(zones.StartMove(sourceId, targetId));
+
+            Assert.IsTrue(zones.TryGetZone(sourceId, out ZoneState source));
+            Assert.IsTrue(source.StopIncoming);
+            Assert.IsNotNull(source.MoveOrder);
+            Assert.AreEqual(targetId, source.MoveOrder.TargetZoneId);
+            Assert.IsNull(source.MoveOrder.HoldReason);
+            CollectionAssert.Contains(zones.IncomingMoveSources(targetId).ToList(), sourceId);
+        }
+
+        [Test]
+        public void StartMove_RefusesTheNoChainDirections_ButAllowsASecondSourceToShareTheSameTarget()
+        {
+            using var core = new TempCoreContentCopy();
+            (_, MapModule map, _, _, ZonesModule zones) = BuildNewGame(core);
+            EntityId a = zones.CreateZone(ZonesModule.StockpileTypeId, "A", "#3DA5D9", RectCells(map, map.WorldWidthMeters * 0.3, map.WorldDepthMeters * 0.5, 4, 4), ZonesModule.LayoutUniformId);
+            EntityId b = zones.CreateZone(ZonesModule.StockpileTypeId, "B", "#3DA5D9", RectCells(map, map.WorldWidthMeters * 0.5, map.WorldDepthMeters * 0.5, 4, 4), ZonesModule.LayoutUniformId);
+            EntityId c = zones.CreateZone(ZonesModule.StockpileTypeId, "C", "#3DA5D9", RectCells(map, map.WorldWidthMeters * 0.7, map.WorldDepthMeters * 0.5, 4, 4), ZonesModule.LayoutUniformId);
+
+            Assert.IsTrue(zones.StartMove(a, b), "A to B should start normally.");
+
+            Assert.IsFalse(zones.StartMove(c, a), "C to A must be refused - A is already moving out, so it can't also be a target.");
+            Assert.IsFalse(zones.CanStartMove(b), "B is a's target, so B can't start moving out.");
+
+            Assert.IsTrue(zones.StartMove(c, b), "C to B must be allowed - several sources sharing one target is fine.");
+            CollectionAssert.AreEquivalent(new[] { a, c }, zones.IncomingMoveSources(b).ToList());
+        }
+
+        [Test]
+        public void TryFindMovableItem_FindsAStoreOnlyItem_SoStoreOnlyGoodsCanStillBeMoved()
+        {
+            using var core = new TempCoreContentCopy();
+            (_, MapModule map, _, _, ZonesModule zones) = BuildNewGame(core);
+            EntityId sourceId = zones.CreateZone(ZonesModule.StockpileTypeId, "Source", "#3DA5D9", RectCells(map, map.WorldWidthMeters * 0.4, map.WorldDepthMeters * 0.5, 4, 4), ZonesModule.LayoutUniformId);
+            EntityId targetId = zones.CreateZone(ZonesModule.StockpileTypeId, "Target", "#3DA5D9", RectCells(map, map.WorldWidthMeters * 0.6, map.WorldDepthMeters * 0.5, 4, 4), ZonesModule.LayoutUniformId);
+            zones.TryAddItemToStockpile(sourceId, "item.grub", 10);
+            zones.SetStoreOnly(sourceId, "item.grub", true);
+
+            Assert.IsTrue(zones.TryFindMovableItem(sourceId, targetId, out string itemId));
+            Assert.AreEqual("item.grub", itemId);
+        }
+
+        [Test]
+        public void TryFindMovableItem_SkipsAnItemTheTargetRefuses()
+        {
+            using var core = new TempCoreContentCopy();
+            (_, MapModule map, _, _, ZonesModule zones) = BuildNewGame(core);
+            EntityId sourceId = zones.CreateZone(ZonesModule.StockpileTypeId, "Source", "#3DA5D9", RectCells(map, map.WorldWidthMeters * 0.4, map.WorldDepthMeters * 0.5, 4, 4), ZonesModule.LayoutUniformId);
+            EntityId targetId = zones.CreateZone(ZonesModule.StockpileTypeId, "Target", "#3DA5D9", RectCells(map, map.WorldWidthMeters * 0.6, map.WorldDepthMeters * 0.5, 4, 4), ZonesModule.LayoutUniformId);
+            zones.TryAddItemToStockpile(sourceId, "item.grub", 10);
+            zones.SetDontStore(targetId, "item.grub", true);
+
+            Assert.IsFalse(zones.TryFindMovableItem(sourceId, targetId, out _), "An item the target refuses must never be reported as movable, so it's never delivered there.");
+        }
+
+        [Test]
+        public void MoveOrder_GoesOnHold_WhenTheTargetRefusesEveryRemainingItem_AndResumeChangeTargetAndCancelAllWork()
+        {
+            using var core = new TempCoreContentCopy();
+            (Simulation simulation, MapModule map, _, _, ZonesModule zones) = BuildNewGame(core);
+            EntityId sourceId = zones.CreateZone(ZonesModule.StockpileTypeId, "Source", "#3DA5D9", RectCells(map, map.WorldWidthMeters * 0.3, map.WorldDepthMeters * 0.5, 4, 4), ZonesModule.LayoutUniformId);
+            EntityId targetId = zones.CreateZone(ZonesModule.StockpileTypeId, "Target", "#3DA5D9", RectCells(map, map.WorldWidthMeters * 0.5, map.WorldDepthMeters * 0.5, 4, 4), ZonesModule.LayoutUniformId);
+            EntityId otherTargetId = zones.CreateZone(ZonesModule.StockpileTypeId, "Other target", "#3DA5D9", RectCells(map, map.WorldWidthMeters * 0.7, map.WorldDepthMeters * 0.5, 4, 4), ZonesModule.LayoutUniformId);
+            zones.TryAddItemToStockpile(sourceId, "item.grub", 10);
+            zones.SetDontStore(targetId, "item.grub", true);
+
+            Assert.IsTrue(zones.StartMove(sourceId, targetId));
+
+            string heldReason = null;
+            zones.MoveOrderHeld += (id, reason) => heldReason = reason;
+            for (int tick = 0; tick < CalendarConstants.TicksPerMinute * 2; tick++)
+            {
+                simulation.Step();
+            }
+
+            Assert.IsTrue(zones.TryGetZone(sourceId, out ZoneState sourceAfterHold));
+            Assert.IsNotNull(sourceAfterHold.MoveOrder);
+            Assert.IsNotNull(sourceAfterHold.MoveOrder.HoldReason, "Don't store on every remaining item should put the order on hold.");
+            Assert.IsNotNull(heldReason, "MoveOrderHeld should fire the moment the order goes on hold.");
+
+            zones.ResumeMove(sourceId);
+            Assert.IsTrue(zones.TryGetZone(sourceId, out ZoneState sourceAfterResume));
+            Assert.IsNull(sourceAfterResume.MoveOrder.HoldReason);
+
+            Assert.IsTrue(zones.ChangeMoveTarget(sourceId, otherTargetId));
+            Assert.IsTrue(zones.TryGetZone(sourceId, out ZoneState sourceAfterRetarget));
+            Assert.AreEqual(otherTargetId, sourceAfterRetarget.MoveOrder.TargetZoneId);
+            Assert.IsNull(sourceAfterRetarget.MoveOrder.HoldReason);
+
+            zones.CancelMove(sourceId);
+            Assert.IsTrue(zones.TryGetZone(sourceId, out ZoneState sourceAfterCancel));
+            Assert.IsNull(sourceAfterCancel.MoveOrder);
+        }
+
+        [Test]
+        public void MoveOrder_GoesOnHold_WhenTheTargetNoLongerExists()
+        {
+            using var core = new TempCoreContentCopy();
+            (Simulation simulation, MapModule map, _, _, ZonesModule zones) = BuildNewGame(core);
+            EntityId sourceId = zones.CreateZone(ZonesModule.StockpileTypeId, "Source", "#3DA5D9", RectCells(map, map.WorldWidthMeters * 0.3, map.WorldDepthMeters * 0.5, 4, 4), ZonesModule.LayoutUniformId);
+            EntityId targetId = zones.CreateZone(ZonesModule.StockpileTypeId, "Target", "#3DA5D9", RectCells(map, map.WorldWidthMeters * 0.5, map.WorldDepthMeters * 0.5, 4, 4), ZonesModule.LayoutUniformId);
+            zones.TryAddItemToStockpile(sourceId, "item.grub", 10);
+            Assert.IsTrue(zones.StartMove(sourceId, targetId));
+
+            zones.DeleteZone(targetId);
+
+            for (int tick = 0; tick < CalendarConstants.TicksPerMinute * 2; tick++)
+            {
+                simulation.Step();
+            }
+
+            Assert.IsTrue(zones.TryGetZone(sourceId, out ZoneState source));
+            Assert.IsNotNull(source.MoveOrder?.HoldReason, "A target that no longer exists should put the order on hold.");
+        }
+
+        [Test]
+        public void MoveOrder_Finishes_WhenTheSourceIsEmpty_AndKeepsStopIncomingOn()
+        {
+            using var core = new TempCoreContentCopy();
+            (Simulation simulation, MapModule map, _, _, ZonesModule zones) = BuildNewGame(core);
+            EntityId sourceId = zones.CreateZone(ZonesModule.StockpileTypeId, "Source", "#3DA5D9", RectCells(map, map.WorldWidthMeters * 0.3, map.WorldDepthMeters * 0.5, 4, 4), ZonesModule.LayoutUniformId);
+            EntityId targetId = zones.CreateZone(ZonesModule.StockpileTypeId, "Target", "#3DA5D9", RectCells(map, map.WorldWidthMeters * 0.5, map.WorldDepthMeters * 0.5, 4, 4), ZonesModule.LayoutUniformId);
+            // Source starts with nothing stored - an empty source is "finished" even before anything is ever taken from it.
+            Assert.IsTrue(zones.StartMove(sourceId, targetId));
+
+            EntityId? finishedZoneId = null;
+            zones.MoveOrderFinished += id => finishedZoneId = id;
+            for (int tick = 0; tick < CalendarConstants.TicksPerMinute * 2; tick++)
+            {
+                simulation.Step();
+            }
+
+            Assert.AreEqual(sourceId, finishedZoneId);
+            Assert.IsTrue(zones.TryGetZone(sourceId, out ZoneState source));
+            Assert.IsNull(source.MoveOrder, "A finished order is cleared.");
+            Assert.IsTrue(source.StopIncoming, "Stop incoming stays on after the move ends, until the player turns it off.");
+        }
+
+        [Test]
+        public void SaveAndLoad_StopIncomingAndMoveOrder_SurviveTheRoundTrip()
+        {
+            using var core = new TempCoreContentCopy();
+            (Simulation simulation, MapModule map, _, _, ZonesModule zones) = BuildNewGame(core);
+            EntityId sourceId = zones.CreateZone(ZonesModule.StockpileTypeId, "Source", "#3DA5D9", RectCells(map, map.WorldWidthMeters * 0.3, map.WorldDepthMeters * 0.5, 4, 4), ZonesModule.LayoutUniformId);
+            EntityId targetId = zones.CreateZone(ZonesModule.StockpileTypeId, "Target", "#3DA5D9", RectCells(map, map.WorldWidthMeters * 0.5, map.WorldDepthMeters * 0.5, 4, 4), ZonesModule.LayoutUniformId);
+            zones.TryAddItemToStockpile(sourceId, "item.grub", 10);
+            zones.SetDontStore(targetId, "item.grub", true);
+            Assert.IsTrue(zones.StartMove(sourceId, targetId));
+            for (int tick = 0; tick < CalendarConstants.TicksPerMinute * 2; tick++)
+            {
+                simulation.Step();
+            }
+
+            Assert.IsTrue(zones.TryGetZone(sourceId, out ZoneState sourceBeforeSave));
+            Assert.IsNotNull(sourceBeforeSave.MoveOrder?.HoldReason, "Sanity check: the order should be held before saving.");
+
+            using var stream = new MemoryStream();
+            GameSave.Save(simulation, new SaveHeaderInfo { KingdomName = "K", Population = 0 }, stream);
+            stream.Position = 0;
+
+            IModule[] loadedModules = ModuleCatalog.CreateModules();
+            GameSave.Load(stream, new[] { core.FolderPath }, loadedModules, contentAssets: TempCoreContentCopy.LoadRealContentAssets());
+            var loadedZones = (ZonesModule)loadedModules.First(m => m is ZonesModule);
+
+            Assert.IsTrue(loadedZones.TryGetZone(sourceId, out ZoneState loadedSource));
+            Assert.IsTrue(loadedSource.StopIncoming);
+            Assert.IsNotNull(loadedSource.MoveOrder);
+            Assert.AreEqual(targetId, loadedSource.MoveOrder.TargetZoneId);
+            Assert.IsNotNull(loadedSource.MoveOrder.HoldReason);
         }
 
         #endregion

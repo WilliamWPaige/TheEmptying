@@ -375,6 +375,7 @@ namespace TheEmptying.Presentation
             _discoveryModule = modules.OfType<DiscoveryModule>().First();
             WireUpPersonDecisionLog();
             WireUpDiscoveryNotifications();
+            WireUpZoneMoveNotifications(null);
 
             // The closure reads _simulation live, so it keeps working after a load swaps the field.
             ErrorCatcher.InGameTimestampProvider = () =>
@@ -409,6 +410,39 @@ namespace TheEmptying.Presentation
         {
             ShowToast($"Discovered: {ResolveDiscoveryDisplayName(category, contentId)}");
             _discoveriesWindow?.RefreshIfOpen();
+        }
+
+        /// <summary>R24: shows the "finished" and "newly held" Move order popups the moment ZonesModule's periodic check raises them, whether or not that stockpile's info window is open. previousZonesModule (if any) is unsubscribed first, since Load replaces the module instance on every call.</summary>
+        private void WireUpZoneMoveNotifications(ZonesModule previousZonesModule)
+        {
+            if (previousZonesModule != null)
+            {
+                previousZonesModule.MoveOrderFinished -= OnMoveOrderFinished;
+                previousZonesModule.MoveOrderHeld -= OnMoveOrderHeld;
+            }
+
+            _zonesModule.MoveOrderFinished += OnMoveOrderFinished;
+            _zonesModule.MoveOrderHeld += OnMoveOrderHeld;
+        }
+
+        private void OnMoveOrderFinished(EntityId sourceZoneId)
+        {
+            ShowToast($"Finished moving from {ZoneDisplayNameForToast(sourceZoneId)}.");
+        }
+
+        private void OnMoveOrderHeld(EntityId sourceZoneId, string reason)
+        {
+            ShowToast($"{ZoneDisplayNameForToast(sourceZoneId)}'s move order is on hold: {reason}.");
+        }
+
+        private string ZoneDisplayNameForToast(EntityId zoneId)
+        {
+            if (_zonesModule != null && _zonesModule.TryGetZone(zoneId, out ZoneState zone))
+            {
+                return string.IsNullOrEmpty(zone.Name) ? "the stockpile" : zone.Name;
+            }
+
+            return "the stockpile";
         }
 
         private string ResolveDiscoveryDisplayName(string category, string contentId)
@@ -1360,6 +1394,7 @@ namespace TheEmptying.Presentation
 
                 IModule[] modules = ModuleCatalog.CreateModules();
                 var contentAssetProblems = new List<ContentValidationProblem>();
+                ZonesModule previousZonesModule = _zonesModule;
 
                 using var stream = File.OpenRead(path);
                 (Simulation loaded, LoadReport report) = GameSave.Load(stream, ResolveSourceFolders(), modules, ErrorMode.Development, logSink: this, contentAssets: LoadContentAssetDefinitions(contentAssetProblems), contentAssetProblems: contentAssetProblems);
@@ -1380,6 +1415,7 @@ namespace TheEmptying.Presentation
                 WireUpPersonDecisionLog();
                 ForceZoningPaintLogOnInEditor();
                 WireUpDiscoveryNotifications();
+                WireUpZoneMoveNotifications(previousZonesModule);
                 _discoveriesWindow?.Rebind(_discoveryModule, _simulation.Content);
                 BuiltInConsoleCommands.RegisterAll(_simulation, this, this);
                 _cameraController?.Rebind(_simulation.Settings, _mapModule);

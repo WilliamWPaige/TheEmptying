@@ -24,7 +24,7 @@ namespace TheEmptying.Presentation
             var buildings = new BuildingsModule(map);
             var ponds = new PondsModule(map);
             var zones = new ZonesModule(map, buildings, ponds);
-            var looseItems = new LooseItemsModule(zones);
+            var looseItems = new LooseItemsModule(map, buildings, ponds, zones);
             return new IModule[] { map, buildings, zones, ponds, looseItems, new PeopleModule(map, buildings, zones, ponds, looseItems), new DiscoveryModule() };
         }
     }

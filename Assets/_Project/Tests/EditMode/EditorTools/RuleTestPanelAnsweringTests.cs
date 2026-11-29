@@ -51,7 +51,7 @@ namespace TheEmptying.Tests.EditMode.EditorTools
             }");
             source.WriteDataFile("loose_items_manifest.json", @"{
                 ""type"": ""module_manifest"",
-                ""items"": [ { ""id"": ""module.loose_items"", ""version"": 1, ""dependencies"": [""module.zones""], ""enabled"": true } ]
+                ""items"": [ { ""id"": ""module.loose_items"", ""version"": 1, ""dependencies"": [""module.map"", ""module.buildings"", ""module.ponds"", ""module.zones""], ""enabled"": true } ]
             }");
             source.WriteDataFile("people_manifest.json", @"{
                 ""type"": ""module_manifest"",

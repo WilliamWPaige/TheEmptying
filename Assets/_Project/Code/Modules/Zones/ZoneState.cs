@@ -1,4 +1,5 @@
 using System.Collections.Generic;
+using TheEmptying.Core.Entities;
 using TheEmptying.Modules.Map;
 
 namespace TheEmptying.Modules.Zones
@@ -31,6 +32,21 @@ namespace TheEmptying.Modules.Zones
 
         /// <summary>Stockpile only, keyed by item content Id. An item with no entry here has never had either option set - it's still "known to" the stockpile, just with both options off. Amount stored is the live sum of that item's Spots, not kept here - see ZonesModule.</summary>
         public Dictionary<string, StockpileItemEntry> StockpileItems { get; } = new Dictionary<string, StockpileItemEntry>();
+
+        /// <summary>R24: stockpile only - while on, refuses every incoming delivery of any item, as if every item were Don't store, without touching the per-item options themselves. Turned on automatically by StartMove; otherwise an independent player toggle.</summary>
+        public bool StopIncoming { get; set; }
+
+        /// <summary>R24: stockpile only - this zone's active "Move to another stockpile" order, as a source; null when it isn't moving anything out. A zone with an order here can never itself be chosen as another order's target (no chains).</summary>
+        public MoveOrderState MoveOrder { get; set; }
+    }
+
+    /// <summary>R24: one stockpile's active Move order - where it's going, and (while held) why it's stuck.</summary>
+    public sealed class MoveOrderState
+    {
+        public EntityId TargetZoneId { get; set; }
+
+        /// <summary>Null while the order is running normally. Set to a short, player-facing reason once the target can't currently take anything left to move (full, gone, or refuses every remaining item) - stays set, even if the reason later clears itself, until the player chooses Resume, Change target or Cancel.</summary>
+        public string HoldReason { get; set; }
     }
 
     /// <summary>R22a: one item type's Store only / Don't store options at one stockpile - amount stored is derived from Spots, not stored here.</summary>
