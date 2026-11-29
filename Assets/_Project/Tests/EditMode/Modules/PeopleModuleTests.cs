@@ -707,12 +707,11 @@ namespace TheEmptying.Tests.EditMode.Modules
             double centerZ = map.WorldDepthMeters * 0.5;
             FoundKingdom(map, buildings, people);
 
-            // Several small, close and tightly capped stockpiles, so people deliver to and eat from all of them constantly - clear of the 12x12 keep at the map center.
+            // Several small, close stockpiles, so people deliver to and eat from all of them constantly - clear of the 12x12 keep at the map center.
             var stockpiles = new List<ZoneState>();
             foreach ((double offsetX, double offsetZ) in new[] { (15.0, 0.0), (-15.0, 0.0), (0.0, 15.0) })
             {
                 EntityId stockpileId = PlaceZone(zones, map, ZonesModule.StockpileTypeId, centerX + offsetX, centerZ + offsetZ, 8, 8);
-                zones.SetKeepOnHandLimit(stockpileId, "item.grub", 3);
                 Assert.IsTrue(zones.TryGetZone(stockpileId, out ZoneState stockpile));
                 stockpiles.Add(stockpile);
             }
@@ -800,8 +799,9 @@ namespace TheEmptying.Tests.EditMode.Modules
 
             double centerX = map.WorldWidthMeters * 0.5;
             double centerZ = map.WorldDepthMeters * 0.5;
+            // R22a: no keep-on-hand limit exists any more, so the zone is pre-filled to within 2 of its real capacity (16 spots x 100 each = 1600) to leave exactly the same amount of room the old limit used to.
             EntityId stockpileId = PlaceZone(zones, map, ZonesModule.StockpileTypeId, centerX + 20, centerZ, 8, 8);
-            zones.SetKeepOnHandLimit(stockpileId, "item.grub", 2);
+            zones.TryAddItemToStockpile(stockpileId, "item.grub", 1598);
 
             Assert.IsTrue(zones.TryGetZone(stockpileId, out ZoneState stockpile));
 
@@ -828,7 +828,7 @@ namespace TheEmptying.Tests.EditMode.Modules
             simulation.Step();
 
             (int amountInStockpile, _, _) = zones.GetStockpileItemInfo(stockpileId, "item.grub");
-            Assert.AreEqual(2, amountInStockpile, "Only the room actually available should have been added.");
+            Assert.AreEqual(1600, amountInStockpile, "Only the room actually available should have been added.");
             Assert.AreEqual(8, person.CarriedAmountOf("item.grub"), "The leftover that didn't fit must stay carried, not vanish.");
         }
 

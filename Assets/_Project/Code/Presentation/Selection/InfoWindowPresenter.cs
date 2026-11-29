@@ -26,7 +26,7 @@ namespace TheEmptying.Presentation.Selection
                     top = 0,
                     bottom = 0,
                     right = 0,
-                    width = 300,
+                    width = 320,
                     backgroundColor = new Color(0f, 0f, 0f, 0.65f),
                     paddingLeft = 12,
                     paddingRight = 12,
@@ -40,7 +40,9 @@ namespace TheEmptying.Presentation.Selection
             headerRow.Add(new Button(onClose) { text = "X", style = { width = 26, height = 26 } });
             _root.Add(headerRow);
 
-            var scrollView = new ScrollView { style = { flexGrow = 1 } };
+            // R22a: vertical scrolling only - every selection's content is laid out to fit the window's width (wrapping text, no fixed-width row wider than it), and this backs that up so a horizontal scrollbar can never appear even if something someday doesn't.
+            var scrollView = new ScrollView(ScrollViewMode.Vertical) { style = { flexGrow = 1 } };
+            scrollView.horizontalScrollerVisibility = ScrollerVisibility.Hidden;
             _content = scrollView.contentContainer;
             _root.Add(scrollView);
 
@@ -56,7 +58,7 @@ namespace TheEmptying.Presentation.Selection
             _root.style.display = DisplayStyle.Flex;
         }
 
-        /// <summary>R10: rebuilds the body in place from the same target, so a live value (a person's action progress, for example) stays current while the window is open. R12: skipped while a field inside (a stockpile's keep-on-hand limit, say) has focus, so rebuilding doesn't interrupt typing.</summary>
+        /// <summary>R10: rebuilds the body in place from the same target, so a live value (a person's action progress, for example) stays current while the window is open. R12: skipped while a field inside (a text field, say) has focus, so rebuilding doesn't interrupt typing.</summary>
         public void Refresh(ISelectionTarget target)
         {
             if (!IsOpen)

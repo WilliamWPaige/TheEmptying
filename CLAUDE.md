@@ -178,6 +178,7 @@ What a new module needs, based on what the milestone-1 demo module (`module.demo
 
 ## How we work
 
+- Do not use subagents or forks to write or edit files. Helpers may only read and report; all edits are made by the main session.
 - One thing per prompt. Do only what the prompt asks. If you notice something else that needs doing, note it under a "Noticed, not fixed" heading in your report instead of doing it.
 - Stop rule: if a fix doesn't work after your first serious attempt, stop. Report what you found, what you tried, and your best guesses at the cause. Do not keep looping or try a long series of alternatives.
 - Specs: when a design doc section lists states and transitions for a behavior, implement exactly that list. If it's ambiguous or seems wrong, stop and ask instead of inventing logic.

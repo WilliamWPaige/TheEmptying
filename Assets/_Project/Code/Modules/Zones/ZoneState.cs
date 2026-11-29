@@ -29,16 +29,17 @@ namespace TheEmptying.Modules.Zones
         /// <summary>R20: stockpile only - this zone's fixed stack spots, laid out once (from the world seed) when the zone is created, and never moved or added to afterward.</summary>
         public List<StockSpot> Spots { get; } = new List<StockSpot>();
 
-        /// <summary>Stockpile only, keyed by item content Id. An item with no entry here has never been limited or blocked - it's still "known to" the stockpile, just with every default value. Amount stored is the live sum of that item's Spots, not kept here - see ZonesModule.</summary>
+        /// <summary>Stockpile only, keyed by item content Id. An item with no entry here has never had either option set - it's still "known to" the stockpile, just with both options off. Amount stored is the live sum of that item's Spots, not kept here - see ZonesModule.</summary>
         public Dictionary<string, StockpileItemEntry> StockpileItems { get; } = new Dictionary<string, StockpileItemEntry>();
     }
 
-    /// <summary>One item type's limit/block state at one stockpile - amount stored is derived from Spots, not stored here.</summary>
+    /// <summary>R22a: one item type's Store only / Don't store options at one stockpile - amount stored is derived from Spots, not stored here.</summary>
     public sealed class StockpileItemEntry
     {
-        /// <summary>Null means "use the default" (the most this stockpile could hold of this item alone) - see ZonesModule.GetStockpileItemInfo.</summary>
-        public int? KeepOnHandLimitOverride { get; set; }
+        /// <summary>Stored but not used: people never take it from this stockpile for themselves. Player orders (R23) can still take it.</summary>
+        public bool StoreOnly { get; set; }
 
-        public bool Blocked { get; set; }
+        /// <summary>No more of this item is taken in. Replaces the old Block.</summary>
+        public bool DontStore { get; set; }
     }
 }

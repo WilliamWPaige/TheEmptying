@@ -424,19 +424,19 @@ namespace TheEmptying.Tests.EditMode.Modules
             (_, MapModule map, _, _, ZonesModule zones) = BuildNewGame(core);
             EntityId zoneId = zones.CreateZone(ZonesModule.StockpileTypeId, "Stockpile Zone", "#3DA5D9", RectCells(map, map.WorldWidthMeters * 0.5, map.WorldDepthMeters * 0.5, 4, 4), ZonesModule.LayoutUniformId);
 
-            (int amount, int limit, bool blocked) = zones.GetStockpileItemInfo(zoneId, "item.grub");
+            (int amount, bool storeOnly, bool dontStore) = zones.GetStockpileItemInfo(zoneId, "item.grub");
             Assert.AreEqual(0, amount);
-            Assert.IsFalse(blocked);
-            Assert.Greater(limit, 0);
+            Assert.IsFalse(storeOnly);
+            Assert.IsFalse(dontStore);
         }
 
         [Test]
-        public void TryAddItemToStockpile_AddsUpToSpotCapacity_AndReportsWhatDidNotFit()
+        public void TryAddItemToStockpile_NoLimit_StopsOnlyAtSpotCapacity_AndReportsWhatDidNotFit()
         {
             using var core = new TempCoreContentCopy();
             (_, MapModule map, _, _, ZonesModule zones) = BuildNewGame(core);
 
-            // 16 cells / (2x2 m spot = 4 cells) = 4 spots; item.grub is size 1, so 100 per spot = 400 max.
+            // R22a: no keep-on-hand limit exists any more - 16 cells / (2x2 m spot = 4 cells) = 4 spots; item.grub is size 1, so 100 per spot = 400 max is the only cap there is.
             EntityId zoneId = zones.CreateZone(ZonesModule.StockpileTypeId, "Stockpile Zone", "#3DA5D9", RectCells(map, map.WorldWidthMeters * 0.5, map.WorldDepthMeters * 0.5, 4, 4), ZonesModule.LayoutUniformId);
 
             (int added, int didNotFit, string reason) = zones.TryAddItemToStockpile(zoneId, "item.grub", 450);
@@ -450,29 +450,13 @@ namespace TheEmptying.Tests.EditMode.Modules
         }
 
         [Test]
-        public void TryAddItemToStockpile_RespectsTheKeepOnHandLimit()
+        public void TryAddItemToStockpile_DontStore_RefusesDeliveries()
         {
             using var core = new TempCoreContentCopy();
             (_, MapModule map, _, _, ZonesModule zones) = BuildNewGame(core);
             EntityId zoneId = zones.CreateZone(ZonesModule.StockpileTypeId, "Stockpile Zone", "#3DA5D9", RectCells(map, map.WorldWidthMeters * 0.5, map.WorldDepthMeters * 0.5, 4, 4), ZonesModule.LayoutUniformId);
 
-            zones.SetKeepOnHandLimit(zoneId, "item.grub", 10);
-
-            (int added, int didNotFit, string reason) = zones.TryAddItemToStockpile(zoneId, "item.grub", 50);
-
-            Assert.AreEqual(10, added);
-            Assert.AreEqual(40, didNotFit);
-            Assert.IsNotEmpty(reason);
-        }
-
-        [Test]
-        public void TryAddItemToStockpile_RespectsABlock()
-        {
-            using var core = new TempCoreContentCopy();
-            (_, MapModule map, _, _, ZonesModule zones) = BuildNewGame(core);
-            EntityId zoneId = zones.CreateZone(ZonesModule.StockpileTypeId, "Stockpile Zone", "#3DA5D9", RectCells(map, map.WorldWidthMeters * 0.5, map.WorldDepthMeters * 0.5, 4, 4), ZonesModule.LayoutUniformId);
-
-            zones.SetBlocked(zoneId, "item.grub", true);
+            zones.SetDontStore(zoneId, "item.grub", true);
 
             (int added, int didNotFit, string reason) = zones.TryAddItemToStockpile(zoneId, "item.grub", 10);
 
@@ -480,10 +464,49 @@ namespace TheEmptying.Tests.EditMode.Modules
             Assert.AreEqual(10, didNotFit);
             Assert.IsNotEmpty(reason);
 
-            zones.SetBlocked(zoneId, "item.grub", false);
-            (int addedAfterUnblock, int didNotFitAfterUnblock, _) = zones.TryAddItemToStockpile(zoneId, "item.grub", 10);
-            Assert.AreEqual(10, addedAfterUnblock);
-            Assert.AreEqual(0, didNotFitAfterUnblock);
+            zones.SetDontStore(zoneId, "item.grub", false);
+            (int addedAfter, int didNotFitAfter, _) = zones.TryAddItemToStockpile(zoneId, "item.grub", 10);
+            Assert.AreEqual(10, addedAfter);
+            Assert.AreEqual(0, didNotFitAfter);
+        }
+
+        [Test]
+        public void TryAddItemToStockpile_StoreOnly_StillAllowsDeliveries()
+        {
+            using var core = new TempCoreContentCopy();
+            (_, MapModule map, _, _, ZonesModule zones) = BuildNewGame(core);
+            EntityId zoneId = zones.CreateZone(ZonesModule.StockpileTypeId, "Stockpile Zone", "#3DA5D9", RectCells(map, map.WorldWidthMeters * 0.5, map.WorldDepthMeters * 0.5, 4, 4), ZonesModule.LayoutUniformId);
+
+            zones.SetStoreOnly(zoneId, "item.grub", true);
+
+            (int added, int didNotFit, _) = zones.TryAddItemToStockpile(zoneId, "item.grub", 10);
+            Assert.AreEqual(10, added, "Store only governs who may take the item back out, not what may be delivered.");
+            Assert.AreEqual(0, didNotFit);
+
+            (int amount, bool storeOnly, bool dontStore) = zones.GetStockpileItemInfo(zoneId, "item.grub");
+            Assert.AreEqual(10, amount);
+            Assert.IsTrue(storeOnly);
+            Assert.IsFalse(dontStore);
+        }
+
+        [Test]
+        public void StoreOnlyAndDontStore_CanBothBeSetAtOnce()
+        {
+            using var core = new TempCoreContentCopy();
+            (_, MapModule map, _, _, ZonesModule zones) = BuildNewGame(core);
+            EntityId zoneId = zones.CreateZone(ZonesModule.StockpileTypeId, "Stockpile Zone", "#3DA5D9", RectCells(map, map.WorldWidthMeters * 0.5, map.WorldDepthMeters * 0.5, 4, 4), ZonesModule.LayoutUniformId);
+
+            zones.SetStoreOnly(zoneId, "item.grub", true);
+            zones.SetDontStore(zoneId, "item.grub", true);
+
+            (int amount, bool storeOnly, bool dontStore) = zones.GetStockpileItemInfo(zoneId, "item.grub");
+            Assert.AreEqual(0, amount);
+            Assert.IsTrue(storeOnly);
+            Assert.IsTrue(dontStore);
+
+            (int added, int didNotFit, _) = zones.TryAddItemToStockpile(zoneId, "item.grub", 10);
+            Assert.AreEqual(0, added, "Don't store still refuses a delivery even with Store only also on.");
+            Assert.AreEqual(10, didNotFit);
         }
 
         [Test]
@@ -553,15 +576,15 @@ namespace TheEmptying.Tests.EditMode.Modules
         #region Save and load
 
         [Test]
-        public void SaveAndLoad_ZonesAndStockpileContentsLimitsAndBlocks_SurviveTheRoundTrip()
+        public void SaveAndLoad_ZonesAndStockpileContentsAndItemOptions_SurviveTheRoundTrip()
         {
             using var core = new TempCoreContentCopy();
             (Simulation simulation, MapModule map, _, _, ZonesModule zones) = BuildNewGame(core);
 
             EntityId stockpileId = zones.CreateZone(ZonesModule.StockpileTypeId, "Grub Stockpile", "#3DA5D9", RectCells(map, map.WorldWidthMeters * 0.5, map.WorldDepthMeters * 0.5, 6, 4), ZonesModule.LayoutUniformId);
             zones.TryAddItemToStockpile(stockpileId, "item.grub", 120);
-            zones.SetKeepOnHandLimit(stockpileId, "item.grub", 300);
-            zones.SetBlocked(stockpileId, "item.log", true);
+            zones.SetStoreOnly(stockpileId, "item.grub", true);
+            zones.SetDontStore(stockpileId, "item.log", true);
 
             HashSet<CellCoord> livingAreaCells = RectCells(map, map.WorldWidthMeters * 0.5 + 50, map.WorldDepthMeters * 0.5, 10, 8);
             EntityId livingAreaId = zones.CreateZone(ZonesModule.LivingAreaTypeId, "My Living Area", "#8BC34A", livingAreaCells);
@@ -584,14 +607,14 @@ namespace TheEmptying.Tests.EditMode.Modules
             Assert.AreEqual(ZonesModule.LayoutUniformId, stockpile.LayoutId);
             Assert.AreEqual(6, stockpile.Spots.Count); // 24 cells / (2x2 m spot = 4 cells) = 6 spots
 
-            (int amount, int limit, bool grubBlocked) = loadedZones.GetStockpileItemInfo(stockpileId, "item.grub");
+            (int amount, bool grubStoreOnly, bool grubDontStore) = loadedZones.GetStockpileItemInfo(stockpileId, "item.grub");
             Assert.AreEqual(120, amount);
-            Assert.AreEqual(300, limit);
-            Assert.IsFalse(grubBlocked);
+            Assert.IsTrue(grubStoreOnly);
+            Assert.IsFalse(grubDontStore);
             Assert.AreEqual(120, stockpile.Spots.SelectMany(s => s.Piles).Where(p => p.ItemContentId == "item.grub").Sum(p => p.AmountStored));
 
-            (_, _, bool logBlocked) = loadedZones.GetStockpileItemInfo(stockpileId, "item.log");
-            Assert.IsTrue(logBlocked);
+            (_, _, bool logDontStore) = loadedZones.GetStockpileItemInfo(stockpileId, "item.log");
+            Assert.IsTrue(logDontStore);
 
             Assert.IsTrue(loadedZones.TryGetZone(livingAreaId, out ZoneState livingArea));
             Assert.AreEqual(ZonesModule.LivingAreaTypeId, livingArea.ZoneTypeId);
@@ -657,13 +680,13 @@ namespace TheEmptying.Tests.EditMode.Modules
                 writer.WriteInt(cell.Z);
             }
 
-            // Old format (SectionVersion < 3): one entry per known item - id, amount stored, keep-on-hand override, blocked.
+            // Old format (SectionVersion < 3): one entry per known item - id, amount stored, keep-on-hand override, blocked. R22a drops the override and converts blocked to Don't store.
             writer.WriteInt(1);
             writer.WriteString("item.grub");
             writer.WriteInt(50);
-            writer.WriteBool(false);
-            writer.WriteInt(0);
-            writer.WriteBool(false);
+            writer.WriteBool(true);
+            writer.WriteInt(999);
+            writer.WriteBool(true);
 
             stream.Position = 0;
             var reader = new SaveReader(stream);
@@ -673,8 +696,10 @@ namespace TheEmptying.Tests.EditMode.Modules
             Assert.AreEqual(ZonesModule.LayoutNaturalId, zone.LayoutId);
             Assert.Greater(zone.Spots.Count, 0, "The migration should lay out a fresh Natural layout for the old zone's cells.");
 
-            (int amount, _, _) = zones.GetStockpileItemInfo(id, "item.grub");
+            (int amount, bool storeOnly, bool dontStore) = zones.GetStockpileItemInfo(id, "item.grub");
             Assert.AreEqual(50, amount);
+            Assert.IsFalse(storeOnly, "Store only did not exist before R22a, so it must come in off.");
+            Assert.IsTrue(dontStore, "The old Blocked must convert to Don't store.");
         }
 
         [Test]
@@ -734,6 +759,57 @@ namespace TheEmptying.Tests.EditMode.Modules
 
             (int amount, _, _) = zones.GetStockpileItemInfo(id, "item.grub");
             Assert.AreEqual(150, amount, "Nothing should be lost when it all still fits somewhere in the stockpile.");
+        }
+
+        [Test]
+        public void Read_OldItemOptionsFormat_DropsTheKeepOnHandOverride_AndConvertsBlockedToDontStore()
+        {
+            using var core = new TempCoreContentCopy();
+            (Simulation simulation, _, _, _, ZonesModule zones) = BuildNewGame(core);
+
+            EntityId id = simulation.Entities.Create(EntityKind.Zone);
+
+            using var stream = new MemoryStream();
+            var writer = new SaveWriter(stream);
+            writer.WriteInt(1); // zone count
+            writer.WriteEntityId(id);
+            writer.WriteString(ZonesModule.StockpileTypeId);
+            writer.WriteString("Grub Stockpile");
+            writer.WriteString("#3DA5D9");
+            writer.WriteDouble(0);
+            writer.WriteDouble(0);
+            writer.WriteInt(0); // no cells needed for this test
+
+            writer.WriteString(ZonesModule.LayoutUniformId); // LayoutId
+
+            // One empty spot (SectionVersion 4 per-pile format), so real spot capacity (100 for item.grub) exists to test against.
+            writer.WriteInt(1);
+            writer.WriteDouble(0);
+            writer.WriteDouble(0);
+            writer.WriteDouble(0);
+            writer.WriteInt(0); // no piles
+
+            // Old (SectionVersion 4, pre-R22a) item-options format: id, keep-on-hand override presence + value, blocked.
+            writer.WriteInt(1);
+            writer.WriteString("item.grub");
+            writer.WriteBool(true);
+            writer.WriteInt(50); // must be dropped, not carried forward as any kind of cap
+            writer.WriteBool(true); // blocked
+
+            stream.Position = 0;
+            var reader = new SaveReader(stream);
+            zones.Read(reader, savedVersion: 4);
+
+            Assert.IsTrue(zones.TryGetZone(id, out ZoneState zone));
+            (int amount, bool storeOnly, bool dontStore) = zones.GetStockpileItemInfo(id, "item.grub");
+            Assert.AreEqual(0, amount);
+            Assert.IsFalse(storeOnly, "Store only did not exist before R22a, so it must come in off.");
+            Assert.IsTrue(dontStore, "The old Blocked must convert to Don't store.");
+
+            zones.SetDontStore(id, "item.grub", false);
+            (int added, int didNotFit, _) = zones.TryAddItemToStockpile(id, "item.grub", 1000);
+            Assert.AreEqual(100, added, "Capacity should come only from real spot capacity (100), never from the dropped old override of 50.");
+            Assert.AreEqual(900, didNotFit);
         }
 
         #endregion

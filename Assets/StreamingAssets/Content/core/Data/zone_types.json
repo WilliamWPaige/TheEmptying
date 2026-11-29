@@ -5,7 +5,7 @@
             "id": "zone.stockpile",
             "displayName": "Stockpile",
             "colorHex": "#3DA5D9",
-            "description": "Where people drop off and pick up goods. Crown stockpiles pay for delivered base goods. Laid out in 2x2 m stack spots, each holding one item type."
+            "description": "Where people drop off and pick up goods. Crown stockpiles pay for delivered base goods. Laid out in 2x2 m stack spots; each spot splits into quarters and can hold piles of several different items at once."
         },
         {
             "id": "zone.living_area",

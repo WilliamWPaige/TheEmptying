@@ -89,7 +89,7 @@ namespace TheEmptying.Modules.Zones
 
         public string Id => ModuleId;
         public int Version => 1;
-        public int SectionVersion => 4;
+        public int SectionVersion => 5;
         public IReadOnlyList<string> Dependencies { get; } = new[] { MapModule.ModuleId, BuildingsModule.ModuleId, PondsModule.ModuleId };
 
         public IEnumerable<KeyValuePair<EntityId, ZoneState>> Zones => _zones.Rows();
@@ -269,43 +269,62 @@ namespace TheEmptying.Modules.Zones
             return Math.Max(1, (unitsPerQuarter * shape.QuarterCount()) / Math.Max(1, itemSize));
         }
 
-        /// <summary>The live view of one item type at one stockpile - amount stored (summed across every pile of it), its keep-on-hand limit (defaulted if never overridden), and whether it's blocked.</summary>
-        public (int Amount, int Limit, bool Blocked) GetStockpileItemInfo(EntityId zoneId, string itemContentId)
+        /// <summary>R22a: the live view of one item type at one stockpile - amount stored (summed across every pile of it), whether it's Store only, and whether it's Don't store.</summary>
+        public (int Amount, bool StoreOnly, bool DontStore) GetStockpileItemInfo(EntityId zoneId, string itemContentId)
         {
             if (!_zones.TryGet(zoneId, out ZoneState zone))
             {
-                return (0, 0, false);
+                return (0, false, false);
             }
 
             int amount = AmountStoredOf(zone, itemContentId);
-            int defaultLimit = DefaultLimitFor(zone, itemContentId);
 
             if (zone.StockpileItems.TryGetValue(itemContentId, out StockpileItemEntry entry))
             {
-                return (amount, entry.KeepOnHandLimitOverride ?? defaultLimit, entry.Blocked);
+                return (amount, entry.StoreOnly, entry.DontStore);
             }
 
-            return (amount, defaultLimit, false);
+            return (amount, false, false);
         }
 
-        public void SetKeepOnHandLimit(EntityId zoneId, string itemContentId, int limit)
+        /// <summary>R22a: everything currently stored at this stockpile, every item together - the info window's top indicator.</summary>
+        public int GetTotalStoredAmount(EntityId zoneId)
+        {
+            if (!_zones.TryGet(zoneId, out ZoneState zone))
+            {
+                return 0;
+            }
+
+            int total = 0;
+            foreach (StockSpot spot in zone.Spots)
+            {
+                foreach (StockPile pile in spot.Piles)
+                {
+                    total += pile.AmountStored;
+                }
+            }
+
+            return total;
+        }
+
+        public void SetStoreOnly(EntityId zoneId, string itemContentId, bool storeOnly)
         {
             if (!_zones.TryGet(zoneId, out ZoneState zone))
             {
                 return;
             }
 
-            GetOrCreateEntry(zone, itemContentId).KeepOnHandLimitOverride = Math.Max(0, limit);
+            GetOrCreateEntry(zone, itemContentId).StoreOnly = storeOnly;
         }
 
-        public void SetBlocked(EntityId zoneId, string itemContentId, bool blocked)
+        public void SetDontStore(EntityId zoneId, string itemContentId, bool dontStore)
         {
             if (!_zones.TryGet(zoneId, out ZoneState zone))
             {
                 return;
             }
 
-            GetOrCreateEntry(zone, itemContentId).Blocked = blocked;
+            GetOrCreateEntry(zone, itemContentId).DontStore = dontStore;
         }
 
         /// <summary>R13/R20/R22: removes up to amount of this item, taking from the least-full pile first (anywhere in the stockpile) and spilling into the next least-full pile if that one empties before amount is satisfied; returns how much was actually removed, never more than what's stored. An emptied pile is removed, freeing its quarters for the next pile.</summary>
@@ -342,15 +361,17 @@ namespace TheEmptying.Modules.Zones
         }
 
         /// <summary>
-        /// R22: adds as much of amountRequested as piles, quarters, sizes,
-        /// blocks and the keep-on-hand limit allow: tops up any pile of
-        /// this item with room first, then starts a new pile - in a spot
-        /// that already holds this item with free quarters for its shape,
-        /// else the nearest spot already partly used by other items with
-        /// free quarters, else the empty spot nearest this item's other
-        /// piles (any empty spot if it has none) - spilling into the next
-        /// pile the same way if one fills partway through. Added may be
-        /// less than requested. Reason is null when everything fit.
+        /// R22a: adds as much of amountRequested as piles, quarters and
+        /// sizes allow - stockpiles take items until they are full, with
+        /// no separate keep-on-hand limit. Refused outright if Don't
+        /// store is set for this item. Tops up any pile of this item with
+        /// room first, then starts a new pile - in a spot that already
+        /// holds this item with free quarters for its shape, else the
+        /// nearest spot already partly used by other items with free
+        /// quarters, else the empty spot nearest this item's other piles
+        /// (any empty spot if it has none) - spilling into the next pile
+        /// the same way if one fills partway through. Added may be less
+        /// than requested. Reason is null when everything fit.
         /// </summary>
         public (int Added, int DidNotFit, string Reason) TryAddItemToStockpile(EntityId zoneId, string itemContentId, int amountRequested)
         {
@@ -369,82 +390,31 @@ namespace TheEmptying.Modules.Zones
                 return (0, amountRequested, "Unknown item.");
             }
 
-            bool blocked = zone.StockpileItems.TryGetValue(itemContentId, out StockpileItemEntry blockEntry) && blockEntry.Blocked;
-            if (blocked)
+            bool dontStore = zone.StockpileItems.TryGetValue(itemContentId, out StockpileItemEntry blockEntry) && blockEntry.DontStore;
+            if (dontStore)
             {
-                return (0, amountRequested, "Blocked here.");
+                return (0, amountRequested, "Don't store is set for this item.");
             }
 
-            int capacityPerPile = CapacityPerPile(item.PileShape, item.Size);
-            int defaultLimit = DefaultLimitFor(zone, itemContentId);
-            int limit = zone.StockpileItems.TryGetValue(itemContentId, out StockpileItemEntry limitEntry) ? limitEntry.KeepOnHandLimitOverride ?? defaultLimit : defaultLimit;
-            int currentAmount = AmountStoredOf(zone, itemContentId);
+            int added = DeliverAsMuchAsFits(zoneId, zone, itemContentId, item, amountRequested);
+            int didNotFit = amountRequested - added;
 
-            int remaining = amountRequested;
-            int added = 0;
-            bool hitLimit = false;
-
-            while (remaining > 0)
-            {
-                int limitRoom = Math.Max(0, limit - (currentAmount + added));
-                if (limitRoom <= 0)
-                {
-                    hitLimit = true;
-                    break;
-                }
-
-                (StockSpot existingSpot, StockPile existingPile) = FindPileWithRoom(zone, itemContentId, capacityPerPile);
-                if (existingPile != null)
-                {
-                    int room = capacityPerPile - existingPile.AmountStored;
-                    int addNow = Math.Min(remaining, Math.Min(room, limitRoom));
-                    if (addNow <= 0)
-                    {
-                        break;
-                    }
-
-                    existingPile.AmountStored += addNow;
-                    remaining -= addNow;
-                    added += addNow;
-                    continue;
-                }
-
-                if (!TryFindSpotForNewPile(zone, itemContentId, item.PileShape, out StockSpot newSpot, out List<int> quarters))
-                {
-                    break;
-                }
-
-                int addNowNew = Math.Min(remaining, Math.Min(capacityPerPile, limitRoom));
-                if (addNowNew <= 0)
-                {
-                    break;
-                }
-
-                var newPile = new StockPile { ItemContentId = itemContentId, StackModelIndex = PickStackModelIndex(zoneId, item), AmountStored = addNowNew };
-                newPile.QuarterIndices.AddRange(quarters);
-                newSpot.Piles.Add(newPile);
-
-                remaining -= addNowNew;
-                added += addNowNew;
-            }
-
-            int didNotFit = remaining;
             if (added > 0)
             {
                 _context.Events.Post(ItemStoredEventId, _context.CurrentTick, new EventData().SetString("contentId", itemContentId));
             }
 
-            string reason = didNotFit <= 0 ? null : hitLimit ? "Hit the keep-on-hand limit." : "Not enough room left.";
+            string reason = didNotFit <= 0 ? null : "Not enough room left.";
             return (added, didNotFit, reason);
         }
 
         /// <summary>
-        /// R13/R20/R22: how many more of this item this stockpile could
+        /// R13/R20/R22a: how many more of this item this stockpile could
         /// currently take across every spot - the same capacity math
         /// TryAddItemToStockpile uses, without adding anything - 0 if
-        /// blocked, not a stockpile, or the item is unknown. Lets
-        /// foraging work decide how much to dig before it ever walks to
-        /// the stockpile.
+        /// Don't store is set, it's not a stockpile, or the item is
+        /// unknown. Lets foraging work decide how much to dig before it
+        /// ever walks to the stockpile.
         /// </summary>
         public int GetRemainingRoomForItem(EntityId zoneId, string itemContentId)
         {
@@ -458,18 +428,13 @@ namespace TheEmptying.Modules.Zones
                 return 0;
             }
 
-            bool blocked = zone.StockpileItems.TryGetValue(itemContentId, out StockpileItemEntry blockEntry) && blockEntry.Blocked;
-            if (blocked)
+            bool dontStore = zone.StockpileItems.TryGetValue(itemContentId, out StockpileItemEntry blockEntry) && blockEntry.DontStore;
+            if (dontStore)
             {
                 return 0;
             }
 
             int capacityPerPile = CapacityPerPile(item.PileShape, item.Size);
-            int currentAmount = AmountStoredOf(zone, itemContentId);
-            int defaultLimit = DefaultLimitFor(zone, itemContentId);
-            int limit = zone.StockpileItems.TryGetValue(itemContentId, out StockpileItemEntry limitEntry) ? limitEntry.KeepOnHandLimitOverride ?? defaultLimit : defaultLimit;
-
-            int limitRoom = Math.Max(0, limit - currentAmount);
 
             int spotRoom = 0;
             foreach (StockSpot spot in zone.Spots)
@@ -485,7 +450,7 @@ namespace TheEmptying.Modules.Zones
                 spotRoom += StockSpotQuarters.MaxAdditionalPiles(spot, item.PileShape) * capacityPerPile;
             }
 
-            return Math.Max(0, Math.Min(spotRoom, limitRoom));
+            return Math.Max(0, spotRoom);
         }
 
         /// <summary>The spot a delivery of this item should go to next: the spot already holding a pile of it with room, else the spot TryFindSpotForNewPile would start a new pile in. Null if no spot can take it.</summary>
@@ -706,8 +671,8 @@ namespace TheEmptying.Modules.Zones
             return false;
         }
 
-        /// <summary>Delivers as much of amount as piles/quarters allow, ignoring keep-on-hand limits and blocks - used only by save migrations, which are restoring old state rather than making a new delivery under today's rules. Returns how much was actually placed.</summary>
-        private int DeliverIgnoringLimitsAndBlocks(EntityId zoneId, ZoneState zone, string itemContentId, ItemContent item, int amount)
+        /// <summary>R22a: delivers as much of amount as piles/quarters allow (the shared core of TryAddItemToStockpile, and also used as-is by save migrations restoring old state, which never check Don't store). Returns how much was actually placed.</summary>
+        private int DeliverAsMuchAsFits(EntityId zoneId, ZoneState zone, string itemContentId, ItemContent item, int amount)
         {
             int capacityPerPile = CapacityPerPile(item.PileShape, item.Size);
             int remaining = amount;
@@ -773,21 +738,6 @@ namespace TheEmptying.Modules.Zones
             }
 
             return total;
-        }
-
-        /// <summary>The most this stockpile could hold of this item alone: how many piles of its shape the stockpile's total quarters could fit, times one pile's capacity.</summary>
-        private int DefaultLimitFor(ZoneState zone, string itemContentId)
-        {
-            if (!_content.TryGet(BuiltInContentTypes.ItemTypeName, itemContentId, out ContentEntry entry) || !(entry.Definition is ItemContent item))
-            {
-                return 0;
-            }
-
-            int capacityPerPile = CapacityPerPile(item.PileShape, item.Size);
-            int totalQuarters = zone.Spots.Count * StockSpotQuarters.Count;
-            int maxPiles = totalQuarters / item.PileShape.QuarterCount();
-
-            return maxPiles * capacityPerPile;
         }
 
         private static StockpileItemEntry GetOrCreateEntry(ZoneState zone, string itemContentId)
@@ -860,7 +810,7 @@ namespace TheEmptying.Modules.Zones
         /// anything can never lose that type change either. Otherwise,
         /// only cells CanPaintCell still allows (excluding this zone
         /// itself) are kept, same as creation. A type change clears any
-        /// existing spots (and item limits/blocks, meaningless for a
+        /// existing spots (and item options, meaningless for a
         /// different type) and, if the new type is a stockpile, lays
         /// out a fresh layout. Staying a stockpile reconciles spots
         /// instead - see ReconcileStockpileSpots.
@@ -1075,9 +1025,8 @@ namespace TheEmptying.Modules.Zones
             foreach (KeyValuePair<string, StockpileItemEntry> kvp in zone.StockpileItems)
             {
                 writer.WriteString(kvp.Key);
-                writer.WriteBool(kvp.Value.KeepOnHandLimitOverride.HasValue);
-                writer.WriteInt(kvp.Value.KeepOnHandLimitOverride ?? 0);
-                writer.WriteBool(kvp.Value.Blocked);
+                writer.WriteBool(kvp.Value.StoreOnly);
+                writer.WriteBool(kvp.Value.DontStore);
             }
         }
 
@@ -1100,13 +1049,13 @@ namespace TheEmptying.Modules.Zones
                     if (savedVersion < 4)
                     {
                         List<(int SpotIndex, string ItemId, int Amount, int StackModelIndex)> oldStacks = ReadSpotsOldSingleStackFormat(reader, zone);
-                        ReadStockpileItems(reader, zone);
+                        ReadStockpileItems(reader, zone, savedVersion);
                         MigrateOldSpotStacksToPiles(id, zone, oldStacks);
                     }
                     else
                     {
                         ReadSpots(reader, zone);
-                        ReadStockpileItems(reader, zone);
+                        ReadStockpileItems(reader, zone, savedVersion);
                     }
                 }
 
@@ -1198,21 +1147,29 @@ namespace TheEmptying.Modules.Zones
             return oldStacks;
         }
 
-        private static void ReadStockpileItems(SaveReader reader, ZoneState zone)
+        /// <summary>R22a: SectionVersion &lt; 5 saves wrote a keep-on-hand override (now dropped) and Blocked (now Don't store) per item; SectionVersion &gt;= 5 writes Store only and Don't store directly.</summary>
+        private static void ReadStockpileItems(SaveReader reader, ZoneState zone, int savedVersion)
         {
             int itemCount = reader.ReadInt();
             for (int j = 0; j < itemCount; j++)
             {
                 string itemId = reader.ReadString();
-                bool hasOverride = reader.ReadBool();
-                int overrideValue = reader.ReadInt();
-                bool blocked = reader.ReadBool();
 
-                zone.StockpileItems[itemId] = new StockpileItemEntry
+                if (savedVersion < 5)
                 {
-                    KeepOnHandLimitOverride = hasOverride ? overrideValue : (int?)null,
-                    Blocked = blocked
-                };
+                    reader.ReadBool(); // old keep-on-hand override presence - dropped
+                    reader.ReadInt(); // old keep-on-hand override value - dropped
+                    bool blocked = reader.ReadBool();
+
+                    zone.StockpileItems[itemId] = new StockpileItemEntry { DontStore = blocked };
+                }
+                else
+                {
+                    bool storeOnly = reader.ReadBool();
+                    bool dontStore = reader.ReadBool();
+
+                    zone.StockpileItems[itemId] = new StockpileItemEntry { StoreOnly = storeOnly, DontStore = dontStore };
+                }
             }
         }
 
@@ -1222,8 +1179,8 @@ namespace TheEmptying.Modules.Zones
         /// item's own piles inside the same spot it was already in;
         /// anything that doesn't fit there moves into free room elsewhere
         /// in the stockpile, by the normal delivery rules (ignoring
-        /// keep-on-hand limits and blocks, since this is restoring old
-        /// state, not a new delivery under today's rules); anything that
+        /// Don't store, since this is restoring old state, not a new
+        /// delivery under today's rules); anything that
         /// still doesn't fit is dropped - a one-time migration cost, not
         /// an ongoing rule.
         /// </summary>
@@ -1258,23 +1215,24 @@ namespace TheEmptying.Modules.Zones
 
                 if (remaining > 0)
                 {
-                    DeliverIgnoringLimitsAndBlocks(zoneId, zone, itemId, item, remaining);
+                    DeliverAsMuchAsFits(zoneId, zone, itemId, item, remaining);
                 }
             }
         }
 
         /// <summary>
-        /// R20: pre-R20 saves (SectionVersion &lt; 3) stored each item's
-        /// amount directly, with no spots or layout at all. Reads that
-        /// old format, then - for a stockpile - generates a fresh
-        /// (Natural) layout for its painted cells and lays each item's
-        /// old amount into that layout's piles, by the normal delivery
-        /// rules, ignoring keep-on-hand limits and blocks since this is
-        /// restoring old state, not a new delivery under today's rules.
-        /// If the new layout genuinely can't hold everything it used to
-        /// (a Natural layout rarely packs as tightly as the old abstract
-        /// slot count did), the leftover is dropped - a one-time
-        /// migration cost, not an ongoing rule.
+        /// R20/R22a: pre-R20 saves (SectionVersion &lt; 3) stored each
+        /// item's amount directly, with no spots or layout at all, plus a
+        /// keep-on-hand override (now dropped) and Blocked (now Don't
+        /// store) per item. Reads that old format, then - for a
+        /// stockpile - generates a fresh (Natural) layout for its painted
+        /// cells and lays each item's old amount into that layout's
+        /// piles, by the normal delivery rules, ignoring Don't store
+        /// since this is restoring old state, not a new delivery under
+        /// today's rules. If the new layout genuinely can't hold
+        /// everything it used to (a Natural layout rarely packs as
+        /// tightly as the old abstract slot count did), the leftover is
+        /// dropped - a one-time migration cost, not an ongoing rule.
         /// </summary>
         private void ReadAndMigrateOldStockpileItems(SaveReader reader, EntityId id, ZoneState zone)
         {
@@ -1285,15 +1243,11 @@ namespace TheEmptying.Modules.Zones
             {
                 string itemId = reader.ReadString();
                 int amountStored = reader.ReadInt();
-                bool hasOverride = reader.ReadBool();
-                int overrideValue = reader.ReadInt();
+                reader.ReadBool(); // old keep-on-hand override presence - dropped
+                reader.ReadInt(); // old keep-on-hand override value - dropped
                 bool blocked = reader.ReadBool();
 
-                zone.StockpileItems[itemId] = new StockpileItemEntry
-                {
-                    KeepOnHandLimitOverride = hasOverride ? overrideValue : (int?)null,
-                    Blocked = blocked
-                };
+                zone.StockpileItems[itemId] = new StockpileItemEntry { DontStore = blocked };
 
                 if (amountStored > 0)
                 {
@@ -1322,7 +1276,7 @@ namespace TheEmptying.Modules.Zones
                 return;
             }
 
-            DeliverIgnoringLimitsAndBlocks(zoneId, zone, itemContentId, item, amount);
+            DeliverAsMuchAsFits(zoneId, zone, itemContentId, item, amount);
         }
 
         /// <summary>

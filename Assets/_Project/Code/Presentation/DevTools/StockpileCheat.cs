@@ -6,7 +6,7 @@ using TheEmptying.Presentation.Selection;
 
 namespace TheEmptying.Presentation.DevTools
 {
-    /// <summary>R12 test tool: the cheat menu's "Stockpile" section - one button per item, each adding 10 of it to the selected stockpile, respecting slots, sizes, blocks and limits.</summary>
+    /// <summary>R12 test tool: the cheat menu's "Stockpile" section - one button per item, each adding 10 of it to the selected stockpile, respecting slots, sizes and Don't store.</summary>
     public sealed class StockpileCheat
     {
         private const int AddAmount = 10;

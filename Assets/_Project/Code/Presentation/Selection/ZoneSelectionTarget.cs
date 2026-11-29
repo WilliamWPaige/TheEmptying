@@ -13,15 +13,16 @@ namespace TheEmptying.Presentation.Selection
 {
     /// <summary>
     /// R18b: an info window selection for a placed zone - its name, type
-    /// and painted area. A Stockpile shows spots used/total and a row
-    /// per known item (amount, a keep-on-hand limit field, and a block
-    /// toggle). A Living Area shows how many people are inside it right
-    /// now. R21: both have a Modify button (opens the zoning menu with
-    /// this zone loaded) and a Delete button, which asks "Delete
-    /// "name"? This can't be undone." before actually deleting. A
-    /// zone's own on-screen highlight is its tint brightening in place
-    /// (ZonePresenter), not the generic highlight quad - Footprint is
-    /// never actually drawn from for a zone; see WorldSelectionPresenter.
+    /// and painted area. A Stockpile shows spots used/total, its total
+    /// stored amount, and a row per known item (amount, and R22a's Store
+    /// only / Don't store toggles). A Living Area shows how many people
+    /// are inside it right now. R21: both have a Modify button (opens
+    /// the zoning menu with this zone loaded) and a Delete button, which
+    /// asks "Delete "name"? This can't be undone." before actually
+    /// deleting. A zone's own on-screen highlight is its tint
+    /// brightening in place (ZonePresenter), not the generic highlight
+    /// quad - Footprint is never actually drawn from for a zone; see
+    /// WorldSelectionPresenter.
     /// </summary>
     public sealed class ZoneSelectionTarget : ISelectionTarget
     {
@@ -128,10 +129,15 @@ namespace TheEmptying.Presentation.Selection
         {
             int totalSpots = zone.Spots.Count;
             int usedSpots = zone.Spots.Count(s => s.Piles.Count > 0);
+            int totalStored = _zonesModule.GetTotalStoredAmount(_id);
 
             container.Add(new Label($"Spots: {usedSpots} / {totalSpots}")
             {
-                style = { color = Color.white, unityFontStyleAndWeight = FontStyle.Bold, marginBottom = 6 }
+                style = { color = Color.white, unityFontStyleAndWeight = FontStyle.Bold, marginBottom = 2 }
+            });
+            container.Add(new Label($"Stored: {totalStored}")
+            {
+                style = { color = new Color(0.8f, 0.8f, 0.8f), marginBottom = 8 }
             });
 
             IEnumerable<string> knownItemIds = zone.Spots
@@ -149,26 +155,35 @@ namespace TheEmptying.Presentation.Selection
 
         private VisualElement BuildStockpileItemRow(ZoneState zone, string itemId)
         {
-            (int amount, int limit, bool blocked) = _zonesModule.GetStockpileItemInfo(_id, itemId);
+            (int amount, bool storeOnly, bool dontStore) = _zonesModule.GetStockpileItemInfo(_id, itemId);
 
-            var row = new VisualElement { style = { flexDirection = FlexDirection.Row, alignItems = Align.Center, marginBottom = 4 } };
+            var row = new VisualElement { style = { marginBottom = 8 } };
 
             row.Add(new Label($"{DisplayNameForItem(itemId)}: {amount}")
             {
-                style = { color = new Color(0.85f, 0.85f, 0.85f), width = 140 }
+                style = { color = new Color(0.85f, 0.85f, 0.85f), whiteSpace = WhiteSpace.Normal, marginBottom = 2 }
             });
 
-            var limitField = new IntegerField { value = limit, style = { width = 60, marginRight = 6 } };
-            limitField.RegisterValueChangedCallback(evt => _zonesModule.SetKeepOnHandLimit(_id, itemId, Mathf.Max(0, evt.newValue)));
-            row.Add(limitField);
-
-            row.Add(new Button(() => _zonesModule.SetBlocked(_id, itemId, !blocked))
-            {
-                text = blocked ? "Unblock" : "Block",
-                style = { width = 60 }
-            });
+            var toggleRow = new VisualElement { style = { flexDirection = FlexDirection.Row, flexWrap = Wrap.Wrap, alignItems = Align.Center } };
+            toggleRow.Add(BuildItemOptionToggle("Store only", storeOnly, value => _zonesModule.SetStoreOnly(_id, itemId, value)));
+            toggleRow.Add(BuildItemOptionToggle("Don't store", dontStore, value => _zonesModule.SetDontStore(_id, itemId, value)));
+            row.Add(toggleRow);
 
             return row;
+        }
+
+        /// <summary>R22a: a compact checkbox-plus-label pair, built from scratch (not UI Toolkit's own label-and-field layout, which reserves width for a column this row doesn't have) so two of these always fit side by side without a horizontal scrollbar.</summary>
+        private static VisualElement BuildItemOptionToggle(string label, bool value, Action<bool> onChanged)
+        {
+            var wrapper = new VisualElement { style = { flexDirection = FlexDirection.Row, alignItems = Align.Center, marginRight = 12, marginBottom = 2 } };
+
+            var toggle = new Toggle { value = value, style = { marginRight = 4, marginLeft = 0 } };
+            toggle.RegisterValueChangedCallback(evt => onChanged(evt.newValue));
+            wrapper.Add(toggle);
+
+            wrapper.Add(new Label(label) { style = { color = value ? new Color(0.6f, 0.9f, 0.6f) : new Color(0.75f, 0.75f, 0.75f) } });
+
+            return wrapper;
         }
 
         private void BuildLivingAreaContent(VisualElement container, ZoneState zone)

@@ -1865,8 +1865,7 @@ namespace TheEmptying.Modules.People
 
             foreach (KeyValuePair<EntityId, ZoneState> row in _zonesModule.Stockpiles)
             {
-                (int amount, int limit, bool blocked) = _zonesModule.GetStockpileItemInfo(row.Key, itemId);
-                if (!blocked && amount < limit)
+                if (_zonesModule.GetRemainingRoomForItem(row.Key, itemId) > 0)
                 {
                     eligible.Add(itemId);
                     return;
@@ -1913,8 +1912,8 @@ namespace TheEmptying.Modules.People
 
             foreach (KeyValuePair<EntityId, ZoneState> row in _zonesModule.Stockpiles)
             {
-                (int amount, _, bool blocked) = _zonesModule.GetStockpileItemInfo(row.Key, grubItemId);
-                if (amount <= 0 || blocked)
+                (int amount, bool storeOnly, _) = _zonesModule.GetStockpileItemInfo(row.Key, grubItemId);
+                if (amount <= 0 || storeOnly)
                 {
                     continue;
                 }
