@@ -13,6 +13,7 @@ using TheEmptying.Modules.Buildings;
 using TheEmptying.Modules.LooseItems;
 using TheEmptying.Modules.Map;
 using TheEmptying.Modules.Ponds;
+using TheEmptying.Modules.Resources;
 using TheEmptying.Modules.Zones;
 
 namespace TheEmptying.Modules.People
@@ -189,6 +190,9 @@ namespace TheEmptying.Modules.People
         /// <summary>R23: the skill picking up and hauling a loose item builds - not a setting, the design names this specific skill.</summary>
         private const string HaulingSkillId = "skill.hauling";
 
+        /// <summary>R26: the skill scouting builds - not a setting, the design names this specific skill.</summary>
+        private const string ScoutingSkillId = "skill.scouting";
+
         /// <summary>R23: how far (in meters) a loose item may be from a person for fair-game work to consider it (TEMPORARY placeholder).</summary>
         public const string LooseItemHaulReachMetersSettingId = "setting.people.loose_item_haul_reach_meters";
 
@@ -261,6 +265,21 @@ namespace TheEmptying.Modules.People
         /// <summary>R25: the "Set everyone's comfort to 20" cheat sets every comfort meter to this value (TEMPORARY placeholder).</summary>
         public const string MakeEveryoneLowComfortMeterSettingId = "setting.people.make_everyone_low_comfort_meter";
 
+        /// <summary>R26: the chance, rolled once per person (never the Monarch) at creation, of having the adventure ambition (TEMPORARY placeholder).</summary>
+        public const string AdventureAmbitionChanceSettingId = "setting.people.adventure_ambition_chance";
+
+        /// <summary>R26: a scout keeps scouting as long as some resource type within this many meters of the keep hasn't been found yet (TEMPORARY placeholder).</summary>
+        public const string ScoutRangeMetersSettingId = "setting.people.scout_range_meters";
+
+        /// <summary>R26: coming within this many meters of a not-yet-found resource type finds it (TEMPORARY placeholder).</summary>
+        public const string ScoutFoundRadiusMetersSettingId = "setting.people.scout_found_radius_meters";
+
+        /// <summary>R26: each full loop around the keep, a scout's search radius grows by this many meters (TEMPORARY placeholder).</summary>
+        public const string ScoutLoopStepMetersSettingId = "setting.people.scout_loop_step_meters";
+
+        /// <summary>R26: how many degrees a scout's search sweeps forward, at its current loop radius, between one walk leg and the next (TEMPORARY placeholder).</summary>
+        public const string ScoutLoopAngleStepDegreesSettingId = "setting.people.scout_loop_angle_step_degrees";
+
         /// <summary>R13: the one resource kind hunger and foraging dig from, for now - not a setting, the design names grubs and grub mounds specifically.</summary>
         private const string GrubMoundResourceId = "resource.grub_mound";
 
@@ -292,6 +311,12 @@ namespace TheEmptying.Modules.People
         /// <summary>R25: old saves roll time preference, home want, own/rent and rough sleeper on load from this stream, kept separate from RollsStreamName (used only at founding) purely for isolation.</summary>
         private const string LegacyHomeRollsStreamName = "people.legacy_home_rolls";
 
+        /// <summary>R26: old saves roll the adventure ambition on load from this stream, kept separate from every other stream purely for isolation.</summary>
+        private const string LegacyAdventureAmbitionStreamName = "people.legacy_adventure_ambition";
+
+        /// <summary>R26: the adventure ambition is rolled at creation from this own dedicated stream, not RollsStreamName - adding it must never shift the sequence every earlier roll (identity, skills, R25 traits) already depends on for determinism.</summary>
+        private const string AdventureAmbitionStreamName = "people.adventure_ambition";
+
         /// <summary>R17: the one resource kind thirst drinks from - not a setting, the design names ponds specifically.</summary>
         private const string PondResourceId = "resource.pond";
 
@@ -307,11 +332,18 @@ namespace TheEmptying.Modules.People
         /// <summary>R13: how many chunk-rings outward to search for the nearest grub mound before giving up.</summary>
         private const int MoundSearchMaxChunkRadius = 8;
 
+        /// <summary>R26: how many different loop targets a scout tries (advancing the loop angle/radius each time) before giving up for this decision and waiting a tick to try again.</summary>
+        private const int MaxScoutLoopAttempts = 24;
+
+        /// <summary>R26: how many chunk-rings outward of a scout's own position to check for a not-yet-found resource within ScoutFoundRadiusMetersSettingId - always small, since that radius is itself small next to a chunk.</summary>
+        private const int ScoutFoundSearchChunkRadius = 1;
+
         private readonly MapModule _mapModule;
         private readonly BuildingsModule _buildingsModule;
         private readonly ZonesModule _zonesModule;
         private readonly PondsModule _pondsModule;
         private readonly LooseItemsModule _looseItemsModule;
+        private readonly ResourcesModule _resourcesModule;
         private EntityRegistry _entities;
         private SettingsRegistry _settings;
         private RandomService _randomService;
@@ -336,19 +368,20 @@ namespace TheEmptying.Modules.People
         /// <summary>R13b: where LogDecision sends its lines, set by the presentation layer; null (the default) means decisions are never logged, regardless of the setting.</summary>
         private Action<string> _decisionLogSink;
 
-        public PeopleModule(MapModule mapModule, BuildingsModule buildingsModule, ZonesModule zonesModule, PondsModule pondsModule, LooseItemsModule looseItemsModule)
+        public PeopleModule(MapModule mapModule, BuildingsModule buildingsModule, ZonesModule zonesModule, PondsModule pondsModule, LooseItemsModule looseItemsModule, ResourcesModule resourcesModule)
         {
             _mapModule = mapModule ?? throw new ArgumentNullException(nameof(mapModule));
             _buildingsModule = buildingsModule ?? throw new ArgumentNullException(nameof(buildingsModule));
             _zonesModule = zonesModule ?? throw new ArgumentNullException(nameof(zonesModule));
             _pondsModule = pondsModule ?? throw new ArgumentNullException(nameof(pondsModule));
             _looseItemsModule = looseItemsModule ?? throw new ArgumentNullException(nameof(looseItemsModule));
+            _resourcesModule = resourcesModule ?? throw new ArgumentNullException(nameof(resourcesModule));
         }
 
         public string Id => ModuleId;
         public int Version => 1;
-        public IReadOnlyList<string> Dependencies { get; } = new[] { MapModule.ModuleId, BuildingsModule.ModuleId, ZonesModule.ModuleId, PondsModule.ModuleId, LooseItemsModule.ModuleId };
-        public int SectionVersion => 11;
+        public IReadOnlyList<string> Dependencies { get; } = new[] { MapModule.ModuleId, BuildingsModule.ModuleId, ZonesModule.ModuleId, PondsModule.ModuleId, LooseItemsModule.ModuleId, ResourcesModule.ModuleId };
+        public int SectionVersion => 12;
 
         /// <summary>Every current person's Id and state, in ascending entity index order.</summary>
         public IEnumerable<KeyValuePair<EntityId, PersonState>> People => _people.Rows();
@@ -790,6 +823,10 @@ namespace TheEmptying.Modules.People
                 state.WalletTenthCopper = random.NextInt(walletMin, walletMax + 1) * 10;
             }
 
+            // R26: never for the Monarch - its own dedicated stream, not the shared one above, so adding this roll never shifts anyone else's (it would, sharing one sequential stream across every person founded together).
+            SimRandom adventureRandom = _randomService.GetStream(AdventureAmbitionStreamName);
+            state.AdventureAmbition = !isMonarch && adventureRandom.Chance((float)_settings.Get(AdventureAmbitionChanceSettingId));
+
             return state;
         }
 
@@ -831,6 +868,26 @@ namespace TheEmptying.Modules.People
             state.OwnOrRent = preferOwn ? OwnOrRent.Own : OwnOrRent.Rent;
 
             state.RoughSleeper = random.Chance((float)_settings.Get(RoughSleeperChanceSettingId));
+        }
+
+        /// <summary>R26: an old save's skills never included Scouting at all (it didn't exist yet) - rolled now, in the same range any role's "other" (non-specialty, non-core-trade) skill would get, since there's no sensible way to redo that person's long-settled specialty pick.</summary>
+        private void RollMissingScoutingSkillForOldSave(SimRandom random, PersonState state)
+        {
+            if (state.Skills.ContainsKey(ScoutingSkillId))
+            {
+                return;
+            }
+
+            string minId = state.Role == PersonRole.Monarch ? MonarchOtherSkillMinSettingId
+                : state.Role == PersonRole.Commoner ? CommonerSkillMinSettingId
+                : FounderOtherSkillMinSettingId;
+            string maxId = state.Role == PersonRole.Monarch ? MonarchOtherSkillMaxSettingId
+                : state.Role == PersonRole.Commoner ? CommonerSkillMaxSettingId
+                : FounderOtherSkillMaxSettingId;
+
+            int min = (int)_settings.Get(minId);
+            int max = (int)_settings.Get(maxId);
+            state.SetSkillLevel(ScoutingSkillId, random.NextInt(min, max + 1));
         }
 
         /// <summary>R25: this time preference's (start, end) sleep hours, as settings.</summary>
@@ -1143,9 +1200,23 @@ namespace TheEmptying.Modules.People
                 return;
             }
 
+            CellCoord cellBeforeWalkAdvance = _mapModule.WorldToCell(person.WorldX, person.WorldZ);
             if (action.Kind == ActionKind.Walk)
             {
                 AdvanceWalk(person, action, metersPerTick, cellSizeMeters);
+            }
+
+            // R26: while scouting, checked only on a tick that actually enters a new cell (not every single tick mid-cell, which would mean a chunk scan this expensive on every one of thousands of ticks) - so coming close to something mid-leg still finds it right away, cell by cell.
+            bool enteredNewCell = action.Kind != ActionKind.Walk || _mapModule.WorldToCell(person.WorldX, person.WorldZ) != cellBeforeWalkAdvance;
+            if (person.Goal == PersonGoal.Scouting && enteredNewCell && TryFindUnfoundResourceNearby(person.WorldX, person.WorldZ, out string foundResourceId))
+            {
+                RecordScoutingFind(person, foundResourceId, tick);
+
+                long interruptedDuration = tick - action.StartTick;
+                PushHistory(person, new PersonActionHistoryEntry(action.Kind, action.Thought, action.StartTick, interruptedDuration));
+                GrantExperienceIfApplicable(person, action, interruptedDuration, tick);
+                DecideNextAction(id, person, tick);
+                return;
             }
 
             action.CurrentTickForProgress = tick;
@@ -1569,7 +1640,8 @@ namespace TheEmptying.Modules.People
                 PostItemHeld(action.GatherItemId);
                 person.AddCarried(action.GatherItemId, 1);
 
-                if (!string.IsNullOrEmpty(action.BonusItemId) && action.BonusChance > 0)
+                // R26: a bonus item (e.g. flint while gathering rock) is only ever picked up while its own Harvest toggle is on - gathering the primary item itself is unaffected.
+                if (!string.IsNullOrEmpty(action.BonusItemId) && action.BonusChance > 0 && _resourcesModule.IsHarvestOn(action.BonusItemId))
                 {
                     SimRandom bonusRandom = _randomService.GetStream(ActionsStreamName);
                     if (bonusRandom.Chance((float)action.BonusChance))
@@ -1746,6 +1818,10 @@ namespace TheEmptying.Modules.People
                     DecideSleeping(id, person, tick);
                     return;
 
+                case PersonGoal.Scouting:
+                    DecideScouting(id, person, tick);
+                    return;
+
                 default:
                     if (person.IsCarryingAnything)
                     {
@@ -1755,6 +1831,15 @@ namespace TheEmptying.Modules.People
                         }
 
                         person.Goal = PersonGoal.ForagingForStockpile;
+                        DecideNextAction(id, person, tick);
+                        return;
+                    }
+
+                    // R26: a scout (real or, lacking one, the quiet stand-in) answers that call before anything else, as long as there's still something within range nobody's found.
+                    if (ShouldThisPersonScout(id, person) && AnyUnfoundResourceWithinRange())
+                    {
+                        person.Goal = PersonGoal.Scouting;
+                        LogDecision(person, "nothing more pressing - scouting for anything nobody's found yet.");
                         DecideNextAction(id, person, tick);
                         return;
                     }
@@ -2019,6 +2104,326 @@ namespace TheEmptying.Modules.People
             StartWaitingForSpot(id, person, tick);
         }
 
+        #region R26: scouting
+
+        /// <summary>R26: true if this person is the one who should be scouting right now - either they genuinely have the adventure ambition, or nobody alive does and they're the quiet stand-in (see GetActingScoutId).</summary>
+        private bool ShouldThisPersonScout(EntityId id, PersonState person)
+        {
+            return person.AdventureAmbition || GetActingScoutId() == id;
+        }
+
+        /// <summary>R26: with nobody alive holding the real adventure ambition, the one person (never the Monarch) quietly standing in for it - the lowest entity Id among the living, for a deterministic, stable choice nobody else could also land on. Null once a real adventurer exists.</summary>
+        private EntityId? GetActingScoutId()
+        {
+            EntityId? standIn = null;
+
+            foreach (KeyValuePair<EntityId, PersonState> row in _people.Rows())
+            {
+                if (row.Value.AdventureAmbition)
+                {
+                    return null;
+                }
+
+                if (row.Value.Role != PersonRole.Monarch && (!standIn.HasValue || row.Key.Index < standIn.Value.Index))
+                {
+                    standIn = row.Key;
+                }
+            }
+
+            return standIn;
+        }
+
+        /// <summary>R26: the item(s) finding this resource type reveals - a tree gives sticks; a stone gives rocks and flint, found together; a grub mound gives grubs; a pond gives water (ResourcesModule.WaterItemId - a placeholder, never a real carryable item). Empty for anything else.</summary>
+        private string[] GivingItemsForResource(string resourceId)
+        {
+            if (resourceId == TreeResourceId)
+            {
+                ResourceContent tree = ResourceContentById(TreeResourceId);
+                return tree != null && !tree.GatherItem.IsEmpty ? new[] { tree.GatherItem.Id } : Array.Empty<string>();
+            }
+
+            if (resourceId == StoneResourceId)
+            {
+                ResourceContent stone = ResourceContentById(StoneResourceId);
+                if (stone == null)
+                {
+                    return Array.Empty<string>();
+                }
+
+                var items = new List<string>();
+                if (!stone.GatherItem.IsEmpty)
+                {
+                    items.Add(stone.GatherItem.Id);
+                }
+
+                if (!stone.GatherBonusItem.IsEmpty)
+                {
+                    items.Add(stone.GatherBonusItem.Id);
+                }
+
+                return items.ToArray();
+            }
+
+            if (resourceId == GrubMoundResourceId)
+            {
+                ResourceContent mound = GrubMoundResourceContent();
+                return mound != null && !mound.YieldedItem.IsEmpty ? new[] { mound.YieldedItem.Id } : Array.Empty<string>();
+            }
+
+            if (resourceId == PondResourceId)
+            {
+                return new[] { ResourcesModule.WaterItemId };
+            }
+
+            return Array.Empty<string>();
+        }
+
+        /// <summary>R26: true once every item this resource type gives has been found - also true (nothing to find) for a resource type that gives nothing at all.</summary>
+        private bool IsResourceTypeFound(string resourceId)
+        {
+            string[] items = GivingItemsForResource(resourceId);
+            if (items.Length == 0)
+            {
+                return true;
+            }
+
+            foreach (string itemId in items)
+            {
+                if (!_resourcesModule.IsFound(itemId))
+                {
+                    return false;
+                }
+            }
+
+            return true;
+        }
+
+        /// <summary>R26: whether any tree, stone, grub mound or pond within ScoutRangeMetersSettingId of the keep still has something unfound - the gate on whether anyone should be scouting at all.</summary>
+        private bool AnyUnfoundResourceWithinRange()
+        {
+            if (!TryGetKeepDoorCell(out CellCoord keepDoor))
+            {
+                return false;
+            }
+
+            double rangeMeters = _settings.Get(ScoutRangeMetersSettingId);
+            double cellSize = _mapModule.CellSizeMeters;
+            double keepWorldX = (keepDoor.X + 0.5) * cellSize;
+            double keepWorldZ = (keepDoor.Z + 0.5) * cellSize;
+            double rangeSq = rangeMeters * rangeMeters;
+
+            ChunkCoord keepChunk = _mapModule.CellToChunk(keepDoor);
+            int chunkRadius = (int)Math.Ceiling(rangeMeters / _mapModule.ChunkSizeMeters) + 1;
+
+            for (int radius = 0; radius <= chunkRadius; radius++)
+            {
+                foreach (ChunkCoord chunkCoord in ChunkRing(keepChunk, radius))
+                {
+                    ChunkData chunk = _mapModule.GetOrCreateChunk(chunkCoord);
+                    foreach (ChunkPlacement placement in chunk.Placements)
+                    {
+                        string resourceId = ResourceIdForPlacementKind(placement.Kind);
+                        if (IsResourceTypeFound(resourceId))
+                        {
+                            continue;
+                        }
+
+                        double placementWorldX = (placement.Cell.X + 0.5) * cellSize;
+                        double placementWorldZ = (placement.Cell.Z + 0.5) * cellSize;
+                        if (DistanceSquared(keepWorldX, keepWorldZ, placementWorldX, placementWorldZ) <= rangeSq)
+                        {
+                            return true;
+                        }
+                    }
+
+                    foreach (EntityId pondId in _pondsModule.GetOrCreatePondsForChunk(chunkCoord))
+                    {
+                        if (IsResourceTypeFound(PondResourceId) || !_pondsModule.TryGetPond(pondId, out PondState pond))
+                        {
+                            continue;
+                        }
+
+                        if (DistanceSquared(keepWorldX, keepWorldZ, pond.CenterX, pond.CenterZ) <= rangeSq)
+                        {
+                            return true;
+                        }
+                    }
+                }
+            }
+
+            return false;
+        }
+
+        private static string ResourceIdForPlacementKind(PlacementKind kind)
+        {
+            switch (kind)
+            {
+                case PlacementKind.Tree: return TreeResourceId;
+                case PlacementKind.Stone: return StoneResourceId;
+                case PlacementKind.GrubMound: return GrubMoundResourceId;
+                default: return string.Empty;
+            }
+        }
+
+        /// <summary>
+        /// R26: a scout who isn't busy with their own needs - find anything
+        /// close by nobody's found yet (checked every tick while walking,
+        /// not just here - see ProcessPersonAction), or, with nothing left
+        /// within range, stand down back to whatever comes next; otherwise
+        /// walk the next leg of the widening loop outward from the keep.
+        /// </summary>
+        private void DecideScouting(EntityId id, PersonState person, long tick)
+        {
+            if (!TryGetKeepDoorCell(out CellCoord keepDoor))
+            {
+                person.Goal = PersonGoal.None;
+                StartIdle(id, person, tick, "Nothing to scout from yet.");
+                return;
+            }
+
+            if (!AnyUnfoundResourceWithinRange())
+            {
+                LogDecision(person, "nothing left nearby that nobody's found - back to whatever comes next.");
+                person.Goal = PersonGoal.None;
+                person.ScoutLoopRadiusMeters = 0.0;
+                person.ScoutLoopAngleDegrees = 0.0;
+                DecideNextAction(id, person, tick);
+                return;
+            }
+
+            CellCoord target = NextScoutLoopTarget(person, keepDoor);
+            LogDecision(person, $"scouting outward to {target}.");
+            StartWalk(id, person, target, "Scouting.", tick);
+            person.CurrentAction.SkillId = ScoutingSkillId;
+        }
+
+        /// <summary>R26: the next leg of this scout's widening loop around the keep - a fixed angle step at the current radius, growing the radius by a fixed step once a full sweep completes, wrapping back to the first ring past the scout range so a spot a previous sweep couldn't reach (someone else was there, say) gets retried.</summary>
+        private CellCoord NextScoutLoopTarget(PersonState person, CellCoord keepDoor)
+        {
+            double stepMeters = Math.Max(1.0, _settings.Get(ScoutLoopStepMetersSettingId));
+            double angleStepDegrees = Math.Max(1.0, _settings.Get(ScoutLoopAngleStepDegreesSettingId));
+            double rangeMeters = _settings.Get(ScoutRangeMetersSettingId);
+            double cellSize = _mapModule.CellSizeMeters;
+
+            if (person.ScoutLoopRadiusMeters <= 0.0)
+            {
+                person.ScoutLoopRadiusMeters = stepMeters;
+                person.ScoutLoopAngleDegrees = 0.0;
+            }
+
+            double keepWorldX = (keepDoor.X + 0.5) * cellSize;
+            double keepWorldZ = (keepDoor.Z + 0.5) * cellSize;
+
+            CellCoord lastCandidate = keepDoor;
+
+            for (int attempt = 0; attempt < MaxScoutLoopAttempts; attempt++)
+            {
+                double angleRadians = person.ScoutLoopAngleDegrees * Math.PI / 180.0;
+                double targetWorldX = Math.Clamp(keepWorldX + person.ScoutLoopRadiusMeters * Math.Cos(angleRadians), 0.0, _mapModule.WorldWidthMeters - cellSize * 0.5);
+                double targetWorldZ = Math.Clamp(keepWorldZ + person.ScoutLoopRadiusMeters * Math.Sin(angleRadians), 0.0, _mapModule.WorldDepthMeters - cellSize * 0.5);
+                CellCoord candidate = _mapModule.WorldToCell(targetWorldX, targetWorldZ);
+                lastCandidate = candidate;
+
+                person.ScoutLoopAngleDegrees += angleStepDegrees;
+                if (person.ScoutLoopAngleDegrees >= 360.0)
+                {
+                    person.ScoutLoopAngleDegrees -= 360.0;
+                    person.ScoutLoopRadiusMeters += stepMeters;
+                    if (person.ScoutLoopRadiusMeters > rangeMeters)
+                    {
+                        person.ScoutLoopRadiusMeters = stepMeters;
+                    }
+                }
+
+                if (IsCellFreeForPerson(candidate))
+                {
+                    return candidate;
+                }
+            }
+
+            return lastCandidate;
+        }
+
+        /// <summary>R26: the first not-yet-found resource type within ScoutFoundRadiusMetersSettingId of worldX/worldZ, if any - checked every tick a scout is walking (see ProcessPersonAction), not just at each waypoint, so passing close by something finds it even mid-leg.</summary>
+        private bool TryFindUnfoundResourceNearby(double worldX, double worldZ, out string foundResourceId)
+        {
+            foundResourceId = null;
+            double radiusMeters = _settings.Get(ScoutFoundRadiusMetersSettingId);
+            double radiusSq = radiusMeters * radiusMeters;
+            CellCoord here = _mapModule.WorldToCell(worldX, worldZ);
+            ChunkCoord hereChunk = _mapModule.CellToChunk(here);
+            double cellSize = _mapModule.CellSizeMeters;
+
+            for (int radius = 0; radius <= ScoutFoundSearchChunkRadius; radius++)
+            {
+                foreach (ChunkCoord chunkCoord in ChunkRing(hereChunk, radius))
+                {
+                    ChunkData chunk = _mapModule.GetOrCreateChunk(chunkCoord);
+                    foreach (ChunkPlacement placement in chunk.Placements)
+                    {
+                        string resourceId = ResourceIdForPlacementKind(placement.Kind);
+                        if (IsResourceTypeFound(resourceId))
+                        {
+                            continue;
+                        }
+
+                        double placementWorldX = (placement.Cell.X + 0.5) * cellSize;
+                        double placementWorldZ = (placement.Cell.Z + 0.5) * cellSize;
+                        if (DistanceSquared(worldX, worldZ, placementWorldX, placementWorldZ) <= radiusSq)
+                        {
+                            foundResourceId = resourceId;
+                            return true;
+                        }
+                    }
+
+                    foreach (EntityId pondId in _pondsModule.GetOrCreatePondsForChunk(chunkCoord))
+                    {
+                        if (IsResourceTypeFound(PondResourceId) || !_pondsModule.TryGetPond(pondId, out PondState pond))
+                        {
+                            continue;
+                        }
+
+                        if (DistanceSquared(worldX, worldZ, pond.CenterX, pond.CenterZ) <= radiusSq)
+                        {
+                            foundResourceId = PondResourceId;
+                            return true;
+                        }
+                    }
+                }
+            }
+
+            return false;
+        }
+
+        /// <summary>R26: records every one of resourceId's giving items as found by this person right now - a decision log line, the matching Resources discovery entry (reusing the existing discovery hookup), and (once, for every item newly found together) the ResourceFoundByScouting popup.</summary>
+        private void RecordScoutingFind(PersonState person, string resourceId, long tick)
+        {
+            var newlyFoundDisplayNames = new List<string>();
+
+            foreach (string itemId in GivingItemsForResource(resourceId))
+            {
+                if (_resourcesModule.TryRecordFind(itemId, person.Name, tick))
+                {
+                    newlyFoundDisplayNames.Add(DisplayNameForItem(itemId));
+                    PostResourceHarvested(resourceId);
+                }
+            }
+
+            if (newlyFoundDisplayNames.Count == 0)
+            {
+                return;
+            }
+
+            string resourceDisplayName = ResourceContentById(resourceId)?.DisplayName ?? resourceId;
+            LogDecision(person, $"found {resourceDisplayName}: {string.Join(" and ", newlyFoundDisplayNames)} can now be harvested.");
+            ResourceFoundByScouting?.Invoke(person.Name, resourceDisplayName, newlyFoundDisplayNames.ToArray());
+        }
+
+        /// <summary>R26: fired once per resource a scout finds (never for a later find of the same resource) - the finder's name, the resource's own display name, and the display names of every item newly found with it (e.g. "Stone" -> ["Rock", "Flint"]). The Presentation layer's popup comes from this.</summary>
+        public event Action<string, string, string[]> ResourceFoundByScouting;
+
+        #endregion
+
         private void DecideToppingUpHomeStash(EntityId id, PersonState person, long tick)
         {
             string grubItemId = GrubItemId();
@@ -2207,6 +2612,7 @@ namespace TheEmptying.Modules.People
 
             List<KeyValuePair<EntityId, LooseItemState>> ordered = _looseItemsModule.Items
                 .Where(row => row.Value.Amount > 0
+                    && _resourcesModule.IsHarvestOn(row.Value.ItemContentId)
                     && !(_reservedCells.TryGetValue(row.Value.Cell, out EntityId reservedBy) && reservedBy != selfId)
                     && _zonesModule.Stockpiles.Any(z => _zonesModule.GetRemainingRoomForItem(z.Key, row.Value.ItemContentId) > 0))
                 .OrderBy(row => DistanceSquared(startWorldX, startWorldZ, (row.Value.Cell.X + 0.5) * cellSize, (row.Value.Cell.Z + 0.5) * cellSize))
@@ -2465,7 +2871,7 @@ namespace TheEmptying.Modules.People
             return true;
         }
 
-        /// <summary>R15: grub, stick or rock - whichever of the three base goods some crown stockpile still has room for, and the treasury can currently afford to pay for at least one of.</summary>
+        /// <summary>R15/R26: grub, stick or rock - whichever of the three base goods has its Harvest toggle on, some crown stockpile still has room for, and the treasury can currently afford to pay for at least one of.</summary>
         private List<string> GetEligibleForagingItems()
         {
             var eligible = new List<string>();
@@ -2483,9 +2889,10 @@ namespace TheEmptying.Modules.People
             return eligible;
         }
 
+        /// <summary>R26: only an item the crown actually buys (found, and its Harvest toggle on) is ever chosen as something to go gather more of - a carrier already holding an unharvested item still delivers it (see DecideForagingForStockpile's own default-case entry), unaffected by this.</summary>
         private void AddForagingCandidateIfEligible(string itemId, List<string> eligible)
         {
-            if (string.IsNullOrEmpty(itemId) || eligible.Contains(itemId) || !CanAffordAtLeastOne(itemId))
+            if (string.IsNullOrEmpty(itemId) || eligible.Contains(itemId) || !_resourcesModule.IsHarvestOn(itemId) || !CanAffordAtLeastOne(itemId))
             {
                 return;
             }
@@ -3156,6 +3563,11 @@ namespace TheEmptying.Modules.People
 
         private string DisplayNameForItem(string itemContentId)
         {
+            if (itemContentId == ResourcesModule.WaterItemId)
+            {
+                return "Water";
+            }
+
             if (_content.TryGet(BuiltInContentTypes.ItemTypeName, itemContentId, out ContentEntry entry) && entry.Definition is ItemContent item)
             {
                 return item.DisplayName;
@@ -3578,6 +3990,9 @@ namespace TheEmptying.Modules.People
                 writer.WriteDouble(state.HomeWant);
                 writer.WriteInt((int)state.OwnOrRent);
                 writer.WriteBool(state.RoughSleeper);
+                writer.WriteBool(state.AdventureAmbition);
+                writer.WriteDouble(state.ScoutLoopRadiusMeters);
+                writer.WriteDouble(state.ScoutLoopAngleDegrees);
                 writer.WriteStringList(state.LikedSkillIds);
                 writer.WriteStringList(state.DislikedSkillIds);
                 WriteStringDoubleMap(writer, state.SkillExperienceHours);
@@ -3674,6 +4089,20 @@ namespace TheEmptying.Modules.People
                     RollHomeAndSleepTraits(legacyRandom, state);
                     state.Energy = ComputeStartingEnergy(state, _context.CurrentTick);
                     state.Comfort = _settings.Get(StartingComfortSettingId);
+                }
+
+                if (savedVersion >= 12)
+                {
+                    state.AdventureAmbition = reader.ReadBool();
+                    state.ScoutLoopRadiusMeters = reader.ReadDouble();
+                    state.ScoutLoopAngleDegrees = reader.ReadDouble();
+                }
+                else
+                {
+                    // R26: an old save never rolled this, and its skills never included Scouting at all - roll both now, from the world seed, the same way a loaded old save's R25 traits are rolled (never the adventure ambition for the Monarch).
+                    SimRandom legacyAmbitionRandom = _randomService.GetStream(LegacyAdventureAmbitionStreamName);
+                    state.AdventureAmbition = state.Role != PersonRole.Monarch && legacyAmbitionRandom.Chance((float)_settings.Get(AdventureAmbitionChanceSettingId));
+                    RollMissingScoutingSkillForOldSave(legacyAmbitionRandom, state);
                 }
 
                 state.LikedSkillIds.AddRange(reader.ReadStringList());

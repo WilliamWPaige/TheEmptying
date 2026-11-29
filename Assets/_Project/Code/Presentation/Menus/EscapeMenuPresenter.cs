@@ -2,6 +2,7 @@ using System;
 using TheEmptying.Core.Console;
 using TheEmptying.Presentation.DevTools;
 using TheEmptying.Presentation.Discovery;
+using TheEmptying.Presentation.ResourcesWindow;
 using TheEmptying.Presentation.Selection;
 using UnityEngine;
 using UnityEngine.SceneManagement;
@@ -27,6 +28,7 @@ namespace TheEmptying.Presentation.Menus
         private DebugWindowPresenter _debugWindow;
         private WorldSelectionPresenter _worldSelection;
         private DiscoveriesWindowPresenter _discoveriesWindow;
+        private ResourcesWindowPresenter _resourcesWindow;
 
         private VisualElement _root;
         private VisualElement _mainPanel;
@@ -44,12 +46,14 @@ namespace TheEmptying.Presentation.Menus
             IPresentationCommands presentation,
             DebugWindowPresenter debugWindow,
             WorldSelectionPresenter worldSelection,
-            DiscoveriesWindowPresenter discoveriesWindow = null)
+            DiscoveriesWindowPresenter discoveriesWindow = null,
+            ResourcesWindowPresenter resourcesWindow = null)
         {
             _presentation = presentation;
             _debugWindow = debugWindow;
             _worldSelection = worldSelection;
             _discoveriesWindow = discoveriesWindow;
+            _resourcesWindow = resourcesWindow;
 
             _root = new VisualElement
             {
@@ -97,6 +101,7 @@ namespace TheEmptying.Presentation.Menus
             _debugWindow?.ForceClose();
             _worldSelection?.ForceCloseForModal();
             _discoveriesWindow?.ForceCloseForModal();
+            _resourcesWindow?.ForceCloseForModal();
 
             _mainPanel.style.display = DisplayStyle.Flex;
             _options.Close();
@@ -113,6 +118,7 @@ namespace TheEmptying.Presentation.Menus
             _debugWindow?.ForceReopen();
             _worldSelection?.ForceReopenAfterModal();
             _discoveriesWindow?.ForceReopenAfterModal();
+            _resourcesWindow?.ForceReopenAfterModal();
         }
 
         /// <summary>Go back one step if Options or a Yes/No question is open; otherwise open or close this menu.</summary>

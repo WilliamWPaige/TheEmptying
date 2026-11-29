@@ -73,6 +73,15 @@ namespace TheEmptying.Modules.People
         /// <summary>R25: rolled once at creation (or, for an old save, on load) from the world seed - true if this person is perfectly fine sleeping on the ground (no comfort cost from it).</summary>
         public bool RoughSleeper { get; set; }
 
+        /// <summary>R26: rolled once at creation (or, for an old save, on load) from the world seed - never for the Monarch - true if this person has the adventure ambition and scouts for yet-unfound resources when not busy with their own needs.</summary>
+        public bool AdventureAmbition { get; set; }
+
+        /// <summary>R26: Scouting only - how far out (in meters) this person's widening-loop search currently is; 0 means the loop hasn't started yet.</summary>
+        public double ScoutLoopRadiusMeters { get; set; }
+
+        /// <summary>R26: Scouting only - how far around the current loop (in degrees) this person has swept so far.</summary>
+        public double ScoutLoopAngleDegrees { get; set; }
+
         /// <summary>R13: items currently carried (foraged for the stockpile, extra grubs on the way home, or an incidental bonus pickup like flint while gathering rock), by item content Id; empty when carrying nothing. R15 generalized this from a single item+amount pair, since one gathering trip can yield a bonus item alongside the primary good.</summary>
         public Dictionary<string, int> CarriedItems { get; } = new Dictionary<string, int>();
 

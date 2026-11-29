@@ -29,7 +29,7 @@ namespace TheEmptying.Tests.EditMode.Content
             "skill.medicine",
             "skill.leadership", "skill.administration", "skill.speech", "skill.trading", "skill.teaching", "skill.law",
             "skill.melee", "skill.ranged", "skill.tactics",
-            "skill.scholarship", "skill.faith"
+            "skill.scholarship", "skill.faith", "skill.scouting"
         };
 
         private static readonly string[] ExpectedAttributeIdsInOrder =
@@ -64,7 +64,7 @@ namespace TheEmptying.Tests.EditMode.Content
             Assert.AreEqual(1, skills.Count(s => s.Group == "Care"));
             Assert.AreEqual(6, skills.Count(s => s.Group == "Government and social"));
             Assert.AreEqual(3, skills.Count(s => s.Group == "Military"));
-            Assert.AreEqual(2, skills.Count(s => s.Group == "Knowledge and faith"));
+            Assert.AreEqual(3, skills.Count(s => s.Group == "Knowledge and faith"));
         }
 
         [Test]

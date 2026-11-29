@@ -5,6 +5,7 @@ using TheEmptying.Modules.LooseItems;
 using TheEmptying.Modules.Map;
 using TheEmptying.Modules.People;
 using TheEmptying.Modules.Ponds;
+using TheEmptying.Modules.Resources;
 using TheEmptying.Modules.Zones;
 
 namespace TheEmptying.Presentation
@@ -25,7 +26,8 @@ namespace TheEmptying.Presentation
             var ponds = new PondsModule(map);
             var zones = new ZonesModule(map, buildings, ponds);
             var looseItems = new LooseItemsModule(map, buildings, ponds, zones);
-            return new IModule[] { map, buildings, zones, ponds, looseItems, new PeopleModule(map, buildings, zones, ponds, looseItems), new DiscoveryModule() };
+            var resources = new ResourcesModule();
+            return new IModule[] { map, buildings, zones, ponds, looseItems, resources, new PeopleModule(map, buildings, zones, ponds, looseItems, resources), new DiscoveryModule() };
         }
     }
 }

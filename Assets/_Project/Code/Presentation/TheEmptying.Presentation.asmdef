@@ -10,6 +10,7 @@
         "TheEmptying.Modules.Ponds",
         "TheEmptying.Modules.LooseItems",
         "TheEmptying.Modules.Discovery",
+        "TheEmptying.Modules.Resources",
         "Unity.InputSystem",
         "Newtonsoft.Json"
     ],

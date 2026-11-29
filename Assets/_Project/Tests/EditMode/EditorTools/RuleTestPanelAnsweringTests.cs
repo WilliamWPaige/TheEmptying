@@ -55,11 +55,15 @@ namespace TheEmptying.Tests.EditMode.EditorTools
             }");
             source.WriteDataFile("people_manifest.json", @"{
                 ""type"": ""module_manifest"",
-                ""items"": [ { ""id"": ""module.people"", ""version"": 1, ""dependencies"": [""module.map"", ""module.buildings"", ""module.zones"", ""module.ponds"", ""module.loose_items""], ""enabled"": true } ]
+                ""items"": [ { ""id"": ""module.people"", ""version"": 1, ""dependencies"": [""module.map"", ""module.buildings"", ""module.zones"", ""module.ponds"", ""module.loose_items"", ""module.resources""], ""enabled"": true } ]
             }");
             source.WriteDataFile("discovery_manifest.json", @"{
                 ""type"": ""module_manifest"",
                 ""items"": [ { ""id"": ""module.discovery"", ""version"": 1, ""dependencies"": [], ""enabled"": true } ]
+            }");
+            source.WriteDataFile("resources_manifest.json", @"{
+                ""type"": ""module_manifest"",
+                ""items"": [ { ""id"": ""module.resources"", ""version"": 1, ""dependencies"": [], ""enabled"": true } ]
             }");
             source.WriteDataFile("events.json", @"{
                 ""type"": ""event_definition"",

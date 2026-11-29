@@ -17,6 +17,7 @@ using TheEmptying.Modules.LooseItems;
 using TheEmptying.Modules.Map;
 using TheEmptying.Modules.People;
 using TheEmptying.Modules.Ponds;
+using TheEmptying.Modules.Resources;
 using TheEmptying.Modules.Zones;
 using TheEmptying.Presentation.Buildings;
 using TheEmptying.Presentation.Content;
@@ -24,6 +25,7 @@ using TheEmptying.Presentation.DevTools;
 using TheEmptying.Presentation.Discovery;
 using TheEmptying.Presentation.Menus;
 using TheEmptying.Presentation.People;
+using TheEmptying.Presentation.ResourcesWindow;
 using TheEmptying.Presentation.Selection;
 using TheEmptying.Presentation.Startup;
 using TheEmptying.Presentation.World;
@@ -111,8 +113,11 @@ namespace TheEmptying.Presentation
         private LooseItemPresenter _looseItemPresenter;
         private DiscoveryModule _discoveryModule;
         private DiscoveriesWindowPresenter _discoveriesWindow;
+        private ResourcesModule _resourcesModule;
+        private ResourcesWindowPresenter _resourcesWindow;
         private Button _zonesButton;
         private Button _discoveriesButton;
+        private Button _resourcesButton;
         private Button _overlaysButton;
 
         /// <summary>R11: only set before founding; destroyed for good once the kingdom is founded.</summary>
@@ -204,6 +209,7 @@ namespace TheEmptying.Presentation
             BuildWorld();
             BuildDebugWindow();
             BuildDiscoveriesWindow();
+            BuildResourcesWindow();
             BuildZoningMenu();
             BuildOverlaysMenu();
             RefreshZoneVisibility();
@@ -373,9 +379,11 @@ namespace TheEmptying.Presentation
             _looseItemsModule = modules.OfType<LooseItemsModule>().First();
             _peopleModule = modules.OfType<PeopleModule>().First();
             _discoveryModule = modules.OfType<DiscoveryModule>().First();
+            _resourcesModule = modules.OfType<ResourcesModule>().First();
             WireUpPersonDecisionLog();
             WireUpDiscoveryNotifications();
             WireUpZoneMoveNotifications(null);
+            WireUpResourceFoundNotifications(null, null);
 
             // The closure reads _simulation live, so it keeps working after a load swaps the field.
             ErrorCatcher.InGameTimestampProvider = () =>
@@ -640,6 +648,41 @@ namespace TheEmptying.Presentation
             _discoveriesWindow.Initialize(_uiDocument.rootVisualElement, _discoveryModule, _simulation.Content);
         }
 
+        /// <summary>R26: the Resources window - built once; Load() rebinds it to the freshly loaded ResourcesModule, ZonesModule and content.</summary>
+        private void BuildResourcesWindow()
+        {
+            _resourcesWindow = gameObject.AddComponent<ResourcesWindowPresenter>();
+            _resourcesWindow.Initialize(_uiDocument.rootVisualElement, _resourcesModule, _zonesModule, _simulation.Content);
+        }
+
+        /// <summary>R26: refreshes the Resources window the moment anything is newly found, and shows the "X found Y: Z can now be harvested." popup, whether or not that window happens to be open. previousResourcesModule/previousPeopleModule (if any) are unsubscribed first, since Load() replaces both module instances on every call.</summary>
+        private void WireUpResourceFoundNotifications(ResourcesModule previousResourcesModule, PeopleModule previousPeopleModule)
+        {
+            if (previousResourcesModule != null)
+            {
+                previousResourcesModule.Found -= OnResourceFound;
+            }
+
+            if (previousPeopleModule != null)
+            {
+                previousPeopleModule.ResourceFoundByScouting -= OnResourceFoundByScouting;
+            }
+
+            _resourcesModule.Found += OnResourceFound;
+            _peopleModule.ResourceFoundByScouting += OnResourceFoundByScouting;
+        }
+
+        private void OnResourceFound(string itemId, string finderName, long tick)
+        {
+            _resourcesWindow?.RefreshIfOpen();
+        }
+
+        private void OnResourceFoundByScouting(string finderName, string resourceDisplayName, string[] itemDisplayNames)
+        {
+            string items = itemDisplayNames.Length > 0 ? string.Join(" and ", itemDisplayNames) : "it";
+            ShowToast($"{finderName} found {resourceDisplayName}: {items} can now be harvested.");
+        }
+
         /// <summary>R18: the zoning menu and its top-down view - built once; Load() rebinds it to the freshly loaded content. Built after the debug and Discoveries windows, since opening it force-closes both.</summary>
         private void BuildZoningMenu()
         {
@@ -717,7 +760,7 @@ namespace TheEmptying.Presentation
         private void BuildEscapeMenu()
         {
             _escapeMenu = gameObject.AddComponent<EscapeMenuPresenter>();
-            _escapeMenu.Initialize(_uiDocument.rootVisualElement, this, _debugWindow, _worldSelection, _discoveriesWindow);
+            _escapeMenu.Initialize(_uiDocument.rootVisualElement, this, _debugWindow, _worldSelection, _discoveriesWindow, _resourcesWindow);
         }
 
         /// <summary>R11: "Found your kingdom here?" - opened by clicking the starting site marker.</summary>
@@ -893,6 +936,12 @@ namespace TheEmptying.Presentation
             if (_discoveriesWindow != null && _discoveriesWindow.IsOpen)
             {
                 _discoveriesWindow.HandleEscapePressed();
+                return;
+            }
+
+            if (_resourcesWindow != null && _resourcesWindow.IsOpen)
+            {
+                _resourcesWindow.HandleEscapePressed();
                 return;
             }
 
@@ -1247,6 +1296,8 @@ namespace TheEmptying.Presentation
             _hudPanel.Add(_overlaysButton);
             _discoveriesButton = BuildHudButton("Discoveries", () => _discoveriesWindow?.Toggle());
             _hudPanel.Add(_discoveriesButton);
+            _resourcesButton = BuildHudButton("Resources", () => _resourcesWindow?.Toggle());
+            _hudPanel.Add(_resourcesButton);
             _hudPanel.Add(BuildErrorBadge());
             root.Add(_hudPanel);
 
@@ -1318,6 +1369,11 @@ namespace TheEmptying.Presentation
             if (_discoveriesButton != null)
             {
                 _discoveriesButton.style.display = foundedButtonsDisplay;
+            }
+
+            if (_resourcesButton != null)
+            {
+                _resourcesButton.style.display = foundedButtonsDisplay;
             }
 
             if (_overlaysButton != null)
@@ -1395,6 +1451,8 @@ namespace TheEmptying.Presentation
                 IModule[] modules = ModuleCatalog.CreateModules();
                 var contentAssetProblems = new List<ContentValidationProblem>();
                 ZonesModule previousZonesModule = _zonesModule;
+                PeopleModule previousPeopleModule = _peopleModule;
+                ResourcesModule previousResourcesModule = _resourcesModule;
 
                 using var stream = File.OpenRead(path);
                 (Simulation loaded, LoadReport report) = GameSave.Load(stream, ResolveSourceFolders(), modules, ErrorMode.Development, logSink: this, contentAssets: LoadContentAssetDefinitions(contentAssetProblems), contentAssetProblems: contentAssetProblems);
@@ -1412,11 +1470,14 @@ namespace TheEmptying.Presentation
                 }
 
                 _discoveryModule = modules.OfType<DiscoveryModule>().First();
+                _resourcesModule = modules.OfType<ResourcesModule>().First();
                 WireUpPersonDecisionLog();
                 ForceZoningPaintLogOnInEditor();
                 WireUpDiscoveryNotifications();
                 WireUpZoneMoveNotifications(previousZonesModule);
+                WireUpResourceFoundNotifications(previousResourcesModule, previousPeopleModule);
                 _discoveriesWindow?.Rebind(_discoveryModule, _simulation.Content);
+                _resourcesWindow?.Rebind(_resourcesModule, _zonesModule, _simulation.Content);
                 BuiltInConsoleCommands.RegisterAll(_simulation, this, this);
                 _cameraController?.Rebind(_simulation.Settings, _mapModule);
                 _worldMapView?.Rebind(_mapModule, _pondsModule, _simulation.Settings);

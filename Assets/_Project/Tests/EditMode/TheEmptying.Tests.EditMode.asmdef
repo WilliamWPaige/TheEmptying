@@ -12,6 +12,7 @@
         "TheEmptying.Modules.Ponds",
         "TheEmptying.Modules.LooseItems",
         "TheEmptying.Modules.Discovery",
+        "TheEmptying.Modules.Resources",
         "UnityEngine.TestRunner",
         "UnityEditor.TestRunner"
     ],

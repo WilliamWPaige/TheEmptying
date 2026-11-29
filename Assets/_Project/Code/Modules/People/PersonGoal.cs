@@ -31,6 +31,9 @@ namespace TheEmptying.Modules.People
         HaulingStockpileMove,
 
         /// <summary>R25: sleepy (energy below the current sleep threshold, or at zero): walking to a sleep location (home, or - with no home - a free ground cell near the keep) and sleeping until energy is full. Whichever of hunger, thirst and energy is lowest is served first; only hunger or thirst reaching zero wakes a sleeper early.</summary>
-        Sleeping
+        Sleeping,
+
+        /// <summary>R26: this person's own adventure ambition (or, with nobody else holding it, the one person quietly standing in for it) calls - walking outward from the keep in widening loops, finding resource types nobody's found yet, while not busy with their own needs. Ends once everything within range has been found.</summary>
+        Scouting
     }
 }

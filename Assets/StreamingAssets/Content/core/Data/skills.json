@@ -35,6 +35,7 @@
         { "id": "skill.tactics", "displayName": "Tactics", "group": "Military", "order": 26 },
 
         { "id": "skill.scholarship", "displayName": "Scholarship", "group": "Knowledge and faith", "order": 27 },
-        { "id": "skill.faith", "displayName": "Faith", "group": "Knowledge and faith", "order": 28 }
+        { "id": "skill.faith", "displayName": "Faith", "group": "Knowledge and faith", "order": 28 },
+        { "id": "skill.scouting", "displayName": "Scouting", "group": "Knowledge and faith", "order": 29 }
     ]
 }

@@ -830,6 +830,56 @@
             "maximum": 100,
             "category": "People",
             "description": "TEMPORARY placeholder (R25). The \"Set everyone's comfort to 20\" cheat sets every person's comfort meter to this value."
+        },
+        {
+            "id": "setting.people.adventure_ambition_chance",
+            "label": "Adventure ambition chance",
+            "valueType": "Number",
+            "default": 0.25,
+            "minimum": 0,
+            "maximum": 1,
+            "category": "People",
+            "description": "TEMPORARY placeholder (R26). The chance, rolled once per person (never the Monarch) at creation, of having the adventure ambition - scouting for unfound resources when not busy with their own needs."
+        },
+        {
+            "id": "setting.people.scout_range_meters",
+            "label": "Scout range",
+            "valueType": "Number",
+            "default": 500,
+            "minimum": 10,
+            "maximum": 5000,
+            "category": "People",
+            "description": "TEMPORARY placeholder (R26). A scout keeps scouting as long as some resource type within this many meters of the keep hasn't been found yet."
+        },
+        {
+            "id": "setting.people.scout_found_radius_meters",
+            "label": "Scout found radius",
+            "valueType": "Number",
+            "default": 10,
+            "minimum": 1,
+            "maximum": 100,
+            "category": "People",
+            "description": "TEMPORARY placeholder (R26). Coming within this many meters of a not-yet-found resource type finds it."
+        },
+        {
+            "id": "setting.people.scout_loop_step_meters",
+            "label": "Scout loop step",
+            "valueType": "Number",
+            "default": 20,
+            "minimum": 1,
+            "maximum": 200,
+            "category": "People",
+            "description": "TEMPORARY placeholder (R26). Each full loop around the keep, a scout's search radius grows by this many meters."
+        },
+        {
+            "id": "setting.people.scout_loop_angle_step_degrees",
+            "label": "Scout loop angle step",
+            "valueType": "Number",
+            "default": 30,
+            "minimum": 1,
+            "maximum": 180,
+            "category": "People",
+            "description": "TEMPORARY placeholder (R26). How many degrees a scout's search sweeps forward, at its current loop radius, between one walk leg and the next."
         }
     ]
 }

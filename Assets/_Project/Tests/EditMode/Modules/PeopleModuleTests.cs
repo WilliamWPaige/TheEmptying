@@ -15,6 +15,7 @@ using TheEmptying.Modules.LooseItems;
 using TheEmptying.Modules.Map;
 using TheEmptying.Modules.People;
 using TheEmptying.Modules.Ponds;
+using TheEmptying.Modules.Resources;
 using TheEmptying.Modules.Zones;
 using TheEmptying.Presentation;
 using TheEmptying.Tests.EditMode.Startup;
@@ -87,7 +88,8 @@ namespace TheEmptying.Tests.EditMode.Modules
         }
 
         /// <summary>Steps the simulation until nobody is left waiting inside a building, or maxTicks is reached.</summary>
-        private static void RunUntilEveryoneHasLeftTheKeep(Simulation simulation, PeopleModule people, int maxTicks = 5000)
+        /// <summary>R26: 20000 (not 5000) - someone released right at the door may immediately need a full sleep there (up to ~8 game hours, ~4800 ticks) before wandering off and freeing it for the next person waiting inside.</summary>
+        private static void RunUntilEveryoneHasLeftTheKeep(Simulation simulation, PeopleModule people, int maxTicks = 20000)
         {
             for (int i = 0; i < maxTicks; i++)
             {
@@ -601,6 +603,96 @@ namespace TheEmptying.Tests.EditMode.Modules
             Assert.That(loaded.Comfort, Is.InRange(0.0, 100.0));
         }
 
+        /// <summary>R26: a person read from a save made before the adventure ambition and the Scouting skill existed (SectionVersion 11) rolls both from the world seed - the ambition in range of a plain true/false, the skill level in range - rather than staying unrolled.</summary>
+        [Test]
+        public void Read_OldSaveWithNoAdventureAmbitionOrScoutingSkill_RollsThemFromTheWorldSeed()
+        {
+            using var core = new TempCoreContentCopy();
+            (Simulation simulation, _, _, PeopleModule people) = BuildNewGame(core);
+
+            EntityId id = simulation.Entities.Create(EntityKind.Person);
+
+            using var stream = new MemoryStream();
+            var writer = new SaveWriter(stream);
+            writer.WriteLong(0); // _nextExitTick
+            writer.WriteInt(0); // _treasuryTenthCopper
+            writer.WriteInt(1); // person count
+
+            writer.WriteEntityId(id);
+            writer.WriteString("unit.person");
+            writer.WriteDouble(0);
+            writer.WriteDouble(0);
+            writer.WriteString("Old Timer");
+            writer.WriteInt((int)PersonSex.Male);
+            writer.WriteInt(30);
+            writer.WriteInt((int)PersonRole.Commoner);
+            writer.WriteString(string.Empty);
+            writer.WriteInt(0); // skills map count - never included Scouting, since it didn't exist yet
+            writer.WriteInt(0); // attributes map count
+
+            writer.WriteInt(0); // ReservedCell.X
+            writer.WriteInt(0); // ReservedCell.Z
+
+            // WriteAction: a minimal Idle action.
+            writer.WriteInt((int)ActionKind.Idle);
+            writer.WriteString(string.Empty);
+            writer.WriteLong(0);
+            writer.WriteLong(0);
+            writer.WriteInt(0);
+            writer.WriteInt(0);
+            writer.WriteInt(0); // path count
+            writer.WriteInt(0);
+            writer.WriteDouble(0);
+            writer.WriteDouble(0);
+            writer.WriteEntityId(EntityId.None);
+            writer.WriteString(string.Empty);
+            writer.WriteString(string.Empty);
+            writer.WriteString(string.Empty);
+            writer.WriteDouble(0);
+            writer.WriteString(string.Empty);
+
+            writer.WriteInt(0); // history count
+            writer.WriteInt(0); // notes count
+
+            writer.WriteDouble(100); // Hunger
+            writer.WriteDouble(100); // Thirst
+            writer.WriteInt(0); // CarriedItems map count
+            writer.WriteString(string.Empty); // ForagingItemId
+            writer.WriteBool(false); // EatingFromCarried
+            writer.WriteInt(0); // WalletTenthCopper
+            writer.WriteEntityId(EntityId.None); // HomeBuildingId
+            writer.WriteInt((int)PersonGoal.None); // Goal
+            writer.WriteEntityId(EntityId.None); // TargetZoneId
+            writer.WriteEntityId(EntityId.None); // ForagingDeliveryZoneId
+            writer.WriteBool(false); // TargetIsHome
+            writer.WriteBool(false); // TargetIsMound
+            writer.WriteEntityId(EntityId.None); // TargetPondId
+            writer.WriteEntityId(EntityId.None); // TargetLooseItemId (v9)
+            writer.WriteEntityId(EntityId.None); // HaulingLooseItemId (v9)
+            writer.WriteEntityId(EntityId.None); // MoveOrderSourceZoneId (v10)
+            writer.WriteBool(false); // LastAteFromMound
+            // R25 fields (present at SectionVersion 11, the version being simulated here).
+            writer.WriteDouble(80); // Energy
+            writer.WriteDouble(70); // Comfort
+            writer.WriteInt((int)TimePreference.Day);
+            writer.WriteDouble(50); // HomeWant
+            writer.WriteInt((int)OwnOrRent.Rent);
+            writer.WriteBool(false); // RoughSleeper
+            // No AdventureAmbition/ScoutLoopRadiusMeters/ScoutLoopAngleDegrees - these did not exist at SectionVersion 11.
+            writer.WriteStringList(new List<string>()); // LikedSkillIds
+            writer.WriteStringList(new List<string>()); // DislikedSkillIds
+            writer.WriteInt(0); // SkillExperienceHours map count
+
+            writer.WriteInt(0); // home stashes count
+
+            stream.Position = 0;
+            var reader = new SaveReader(stream);
+            people.Read(reader, savedVersion: 11);
+
+            Assert.IsTrue(people.TryGetPerson(id, out PersonState loaded));
+            Assert.That(loaded.Skills.TryGetValue("skill.scouting", out int scoutingLevel) ? scoutingLevel : 0, Is.InRange(1, 20), "The Scouting skill should have been rolled in, not left missing.");
+        }
+
         /// <summary>R10/R11: a founded game, with people still waiting inside the keep, survives a save and load round trip exactly (action state, history and the keep-exit timer alike), and continuing the loaded game afterward matches continuing the original unbroken.</summary>
         [Test]
         public void SaveAndLoad_AFoundedGameWithPeopleStillInside_SurvivesTheRoundTripAndKeepsMatchingAfterward()
@@ -901,6 +993,11 @@ namespace TheEmptying.Tests.EditMode.Modules
             EntityId firstId = people.People.First().Key;
             people.TryGetPerson(firstId, out PersonState person);
 
+            // Full needs, so nothing (R25's sleep included) overrides the Goal this test is forcing below.
+            person.Hunger = 100.0;
+            person.Thirst = 100.0;
+            person.Energy = 100.0;
+
             person.WorldX = stockpile.CenterX;
             person.WorldZ = stockpile.CenterZ;
             person.AddCarried("item.grub", 10);
@@ -974,6 +1071,11 @@ namespace TheEmptying.Tests.EditMode.Modules
 
             int treasuryBefore = people.TreasuryTenthCopper;
 
+            // Full needs, so nothing (R25's sleep included) overrides the Goal this test is forcing below.
+            person.Hunger = 100.0;
+            person.Thirst = 100.0;
+            person.Energy = 100.0;
+
             person.WorldX = stockpile.CenterX;
             person.WorldZ = stockpile.CenterZ;
             person.AddCarried("item.stick", 5);
@@ -1018,6 +1120,11 @@ namespace TheEmptying.Tests.EditMode.Modules
             EntityId firstId = people.People.First().Key;
             people.TryGetPerson(firstId, out PersonState person);
             Assert.IsTrue(person.HomeBuildingId.HasValue);
+
+            // Full needs, so nothing (R25's sleep included) overrides the Goal this test is forcing below.
+            person.Hunger = 100.0;
+            person.Thirst = 100.0;
+            person.Energy = 100.0;
 
             double cellSize = map.CellSizeMeters;
             person.WorldX = (keep.DoorCell.X + 0.5) * cellSize;
@@ -1335,6 +1442,39 @@ namespace TheEmptying.Tests.EditMode.Modules
             }
         }
 
+        /// <summary>R26: the adventure ambition (never for the Monarch) and the Scouting skill level both roll in range, and the same world seed gives every person the exact same rolls of each.</summary>
+        [Test]
+        public void AdventureAmbitionAndScoutingSkill_StayInRange_AndComeFromTheSeed()
+        {
+            using var core = new TempCoreContentCopy();
+            (Simulation simulationA, MapModule mapA, BuildingsModule buildingsA, PeopleModule peopleA) = BuildNewGame(core, seed: 321);
+            FoundKingdom(mapA, buildingsA, peopleA);
+
+            List<PersonState> peopleListA = peopleA.People.Select(r => r.Value).ToList();
+            Assert.Greater(peopleListA.Count, 0);
+            foreach (PersonState person in peopleListA)
+            {
+                Assert.That(person.Skills.TryGetValue("skill.scouting", out int level) ? level : 0, Is.InRange(1, 20));
+                if (person.Role == PersonRole.Monarch)
+                {
+                    Assert.IsFalse(person.AdventureAmbition, "The Monarch never has the adventure ambition.");
+                }
+            }
+
+            using var coreB = new TempCoreContentCopy();
+            (Simulation simulationB, MapModule mapB, BuildingsModule buildingsB, PeopleModule peopleB) = BuildNewGame(coreB, seed: 321);
+            FoundKingdom(mapB, buildingsB, peopleB);
+
+            List<PersonState> peopleListB = peopleB.People.Select(r => r.Value).ToList();
+            Assert.AreEqual(peopleListA.Count, peopleListB.Count);
+
+            for (int i = 0; i < peopleListA.Count; i++)
+            {
+                Assert.AreEqual(peopleListA[i].AdventureAmbition, peopleListB[i].AdventureAmbition);
+                Assert.AreEqual(peopleListA[i].Skills["skill.scouting"], peopleListB[i].Skills["skill.scouting"]);
+            }
+        }
+
         /// <summary>R25: starting energy follows the time preference - a night owl founded while inside their own sleep hours (10:00-18:00) starts sleepy (below the in-sleep-hours threshold), as if they'd woken at 18:00 the day before and been awake ever since.</summary>
         [Test]
         public void StartingEnergy_ForANightOwl_FoundedDuringTheirSleepHours_StartsBelowTheInHoursThreshold()
@@ -1616,6 +1756,163 @@ namespace TheEmptying.Tests.EditMode.Modules
             double distance = System.Math.Sqrt(dx * dx + dz * dz);
 
             Assert.LessOrEqual(distance, radiusMeters + cellSize, "The chosen ground sleep cell should be within the placeholder radius of the keep.");
+        }
+
+        /// <summary>R26: a scout coming within the found radius of a stone records both items a stone gives (rocks and flint, found together) - the right finder and the right in-game tick for each - and the matching Resources discovery entry; a resource nobody's come near (here, trees) stays unfound.</summary>
+        [Test]
+        public void Scouting_FindingAStone_RecordsTheFinderAndTick_ForBothRocksAndFlint()
+        {
+            using var core = new TempCoreContentCopy();
+            IModule[] modules = ModuleCatalog.CreateModules();
+            (Simulation simulation, StartupReport _) = SimulationBuilder.Build(1, new[] { core.FolderPath }, modules, contentAssets: TempCoreContentCopy.LoadRealContentAssets());
+            var map = (MapModule)modules.First(m => m is MapModule);
+            var buildings = (BuildingsModule)modules.First(m => m is BuildingsModule);
+            var people = (PeopleModule)modules.First(m => m is PeopleModule);
+            var resources = (ResourcesModule)modules.First(m => m is ResourcesModule);
+
+            double centerX = map.WorldWidthMeters * 0.5;
+            double centerZ = map.WorldDepthMeters * 0.5;
+            FoundKingdom(map, buildings, people);
+
+            CellCoord? stoneCell = null;
+            ChunkCoord centerChunk = map.WorldToChunk(centerX, centerZ);
+            for (int dx = -3; dx <= 3 && !stoneCell.HasValue; dx++)
+            {
+                for (int dz = -3; dz <= 3 && !stoneCell.HasValue; dz++)
+                {
+                    ChunkData chunk = map.GetOrCreateChunk(new ChunkCoord(centerChunk.X + dx, centerChunk.Z + dz));
+                    foreach (ChunkPlacement placement in chunk.Placements)
+                    {
+                        if (placement.Kind == PlacementKind.Stone)
+                        {
+                            stoneCell = placement.Cell;
+                            break;
+                        }
+                    }
+                }
+            }
+
+            Assert.IsTrue(stoneCell.HasValue, "Sanity check: expected a stone near the keep.");
+
+            EntityId scoutId = people.People.First(r => !r.Value.HomeBuildingId.HasValue).Key;
+            people.TryGetPerson(scoutId, out PersonState scout);
+
+            double cellSize = map.CellSizeMeters;
+            scout.WorldX = (stoneCell.Value.X + 0.5) * cellSize;
+            scout.WorldZ = (stoneCell.Value.Z + 0.5) * cellSize;
+            scout.Goal = PersonGoal.Scouting;
+
+            simulation.Step();
+            long tickOfFind = simulation.Clock.CurrentTick;
+
+            Assert.IsTrue(resources.TryGetFound("item.rock", out FoundResourceEntry rockEntry));
+            Assert.AreEqual(scout.Name, rockEntry.FinderName);
+            Assert.AreEqual(tickOfFind, rockEntry.FoundTick);
+
+            Assert.IsTrue(resources.TryGetFound("item.flint", out FoundResourceEntry flintEntry));
+            Assert.AreEqual(scout.Name, flintEntry.FinderName);
+            Assert.AreEqual(tickOfFind, flintEntry.FoundTick);
+
+            Assert.IsFalse(resources.IsFound("item.stick"), "Nothing near a tree happened here - sticks must still be unfound.");
+        }
+
+        /// <summary>R26: a homeless Commoner, with nothing more urgent to do and nowhere left to scout (everything's already found), only goes to gather more grubs for the stockpile once grub's Harvest toggle is on - but still delivers (and is paid for) whatever's already carried even while the toggle is off.</summary>
+        [Test]
+        public void Commoner_OnlyForagesForTheStockpile_WhileTheItemsHarvestToggleIsOn_ButStillDeliversWhileItIsOff()
+        {
+            using var core = new TempCoreContentCopy();
+            IModule[] modules = ModuleCatalog.CreateModules();
+            (Simulation simulation, StartupReport _) = SimulationBuilder.Build(1, new[] { core.FolderPath }, modules, contentAssets: TempCoreContentCopy.LoadRealContentAssets());
+            var map = (MapModule)modules.First(m => m is MapModule);
+            var buildings = (BuildingsModule)modules.First(m => m is BuildingsModule);
+            var people = (PeopleModule)modules.First(m => m is PeopleModule);
+            var zones = (ZonesModule)modules.First(m => m is ZonesModule);
+            var resources = (ResourcesModule)modules.First(m => m is ResourcesModule);
+
+            // Nobody should scout in this test - it's about the Harvest toggle, not scouting.
+            simulation.Settings.Set(PeopleModule.AdventureAmbitionChanceSettingId, 0.0);
+
+            FoundKingdom(map, buildings, people);
+            PlaceZone(zones, map, ZonesModule.StockpileTypeId, map.WorldWidthMeters * 0.5 + 20, map.WorldDepthMeters * 0.5, 10, 10);
+
+            // Mark every real resource as already found (but left toggled off), so AnyUnfoundResourceWithinRange is false too.
+            resources.TryRecordFind("item.stick", "Setup", 0);
+            resources.TryRecordFind("item.rock", "Setup", 0);
+            resources.TryRecordFind("item.flint", "Setup", 0);
+            resources.TryRecordFind("item.grub", "Setup", 0);
+            resources.TryRecordFind(ResourcesModule.WaterItemId, "Setup", 0);
+
+            EntityId commonerId = people.People.First(r => !r.Value.HomeBuildingId.HasValue).Key;
+            people.TryGetPerson(commonerId, out PersonState commoner);
+            commoner.Hunger = 100.0;
+            commoner.Thirst = 100.0;
+            commoner.Energy = 100.0;
+            commoner.Comfort = 100.0;
+
+            for (int i = 0; i < 2000; i++)
+            {
+                simulation.Step();
+            }
+
+            Assert.AreNotEqual(PersonGoal.ForagingForStockpile, commoner.Goal, "With grub's Harvest toggle off, nobody should go gather more of it.");
+
+            // Already carrying some, regardless of the toggle - delivering (and being paid for) it must still work.
+            commoner.AddCarried("item.grub", 5);
+            commoner.Goal = PersonGoal.None;
+            int walletBefore = commoner.WalletTenthCopper;
+
+            for (int i = 0; i < 2000 && commoner.CarriedAmountOf("item.grub") > 0; i++)
+            {
+                simulation.Step();
+            }
+
+            Assert.AreEqual(0, commoner.CarriedAmountOf("item.grub"), "A carrier must still deliver what they're already holding, toggle or no toggle.");
+            Assert.Greater(commoner.WalletTenthCopper, walletBefore, "...and still be paid for it.");
+
+            // Now turn the toggle on - the same Commoner should go gather more on their own.
+            resources.SetHarvestOn("item.grub", true);
+            commoner.Goal = PersonGoal.None;
+
+            for (int i = 0; i < 5000 && commoner.Goal != PersonGoal.ForagingForStockpile; i++)
+            {
+                simulation.Step();
+            }
+
+            Assert.AreEqual(PersonGoal.ForagingForStockpile, commoner.Goal, "With the toggle on, gathering more should be chosen as work.");
+        }
+
+        /// <summary>R26: with nobody alive actually holding the adventure ambition (as if every real adventurer had been removed), exactly one non-Monarch person quietly stands in as an acting scout, so there's always at least one.</summary>
+        [Test]
+        public void WithNoAdventurer_OneNonMonarchPersonStandsIn_AsAnActingScout()
+        {
+            using var core = new TempCoreContentCopy();
+            (Simulation simulation, MapModule map, BuildingsModule buildings, PeopleModule people) = BuildNewGame(core);
+            simulation.Settings.Set(PeopleModule.AdventureAmbitionChanceSettingId, 0.0);
+
+            FoundKingdom(map, buildings, people);
+            RunUntilEveryoneHasLeftTheKeep(simulation, people);
+
+            foreach (PersonState person in people.People.Select(r => r.Value))
+            {
+                Assert.IsFalse(person.AdventureAmbition, "Sanity check: nobody should have rolled the real ambition.");
+                person.Hunger = 100.0;
+                person.Thirst = 100.0;
+                person.Energy = 100.0;
+            }
+
+            List<PersonState> scouts = new List<PersonState>();
+            for (int i = 0; i < 3000; i++)
+            {
+                simulation.Step();
+                scouts = people.People.Select(r => r.Value).Where(p => p.Goal == PersonGoal.Scouting).ToList();
+                if (scouts.Count > 0)
+                {
+                    break;
+                }
+            }
+
+            Assert.AreEqual(1, scouts.Count, "Exactly one quiet stand-in should be scouting.");
+            Assert.AreNotEqual(PersonRole.Monarch, scouts[0].Role, "The Monarch never stands in as the acting scout.");
         }
 
         /// <summary>Advances the simulation one tick at a time, up to a generous bound, until the given person's current action changes kind (the one decision cycle that follows their current Idle/Walk ending) - without relying on any particular Idle wait length.</summary>
