@@ -65,6 +65,7 @@ namespace TheEmptying.Presentation.Zones
         private DebugWindowPresenter _debugWindow;
         private DiscoveriesWindowPresenter _discoveriesWindow;
         private WorldSelectionPresenter _worldSelection;
+        private PeopleWindowPresenter _peopleWindow;
         private Action _hideToast;
         private Action<string> _showToast;
         private Action _closeSmallPopups;
@@ -157,6 +158,7 @@ namespace TheEmptying.Presentation.Zones
             DebugWindowPresenter debugWindow,
             DiscoveriesWindowPresenter discoveriesWindow,
             WorldSelectionPresenter worldSelection,
+            PeopleWindowPresenter peopleWindow,
             Action hideToast,
             Action<string> showToast,
             Action closeSmallPopups,
@@ -178,6 +180,7 @@ namespace TheEmptying.Presentation.Zones
             _debugWindow = debugWindow;
             _discoveriesWindow = discoveriesWindow;
             _worldSelection = worldSelection;
+            _peopleWindow = peopleWindow;
             _hideToast = hideToast;
             _showToast = showToast;
             _closeSmallPopups = closeSmallPopups;
@@ -303,6 +306,7 @@ namespace TheEmptying.Presentation.Zones
             _debugWindow?.ForceClose();
             _discoveriesWindow?.ForceCloseForModal();
             _worldSelection?.ForceCloseForModal();
+            _peopleWindow?.ForceCloseForModal();
 
             _decorations?.SetVisible(false);
             _personPresenter?.SetVisible(false);
@@ -354,6 +358,7 @@ namespace TheEmptying.Presentation.Zones
             _debugWindow?.ForceReopen();
             _discoveriesWindow?.ForceReopenAfterModal();
             _worldSelection?.ForceReopenAfterModal();
+            _peopleWindow?.ForceReopenAfterModal();
             _hudPanel.style.display = DisplayStyle.Flex;
 
             _presentation.SetPaused(_pausedBeforeOpen);

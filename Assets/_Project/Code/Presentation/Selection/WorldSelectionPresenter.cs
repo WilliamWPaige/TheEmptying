@@ -175,6 +175,18 @@ namespace TheEmptying.Presentation.Selection
             _hiddenByModal = null;
         }
 
+        /// <summary>R26b: the People window's row click - selects this person, same as clicking them in the world, and centers the camera on them, same as the info window's Center camera button. A no-op if the person no longer exists.</summary>
+        public void SelectPersonAndCenterCamera(EntityId personId)
+        {
+            if (!_peopleModule.TryGetPerson(personId, out _))
+            {
+                return;
+            }
+
+            Select(new PersonSelectionTarget(_peopleModule, _content, personId));
+            CenterCameraOnSelection();
+        }
+
         private void Update()
         {
             if (_mapModule == null)

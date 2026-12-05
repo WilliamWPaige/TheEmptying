@@ -2,6 +2,7 @@ using System;
 using TheEmptying.Core.Console;
 using TheEmptying.Presentation.DevTools;
 using TheEmptying.Presentation.Discovery;
+using TheEmptying.Presentation.People;
 using TheEmptying.Presentation.ResourcesWindow;
 using TheEmptying.Presentation.Selection;
 using UnityEngine;
@@ -29,6 +30,7 @@ namespace TheEmptying.Presentation.Menus
         private WorldSelectionPresenter _worldSelection;
         private DiscoveriesWindowPresenter _discoveriesWindow;
         private ResourcesWindowPresenter _resourcesWindow;
+        private PeopleWindowPresenter _peopleWindow;
 
         private VisualElement _root;
         private VisualElement _mainPanel;
@@ -47,13 +49,15 @@ namespace TheEmptying.Presentation.Menus
             DebugWindowPresenter debugWindow,
             WorldSelectionPresenter worldSelection,
             DiscoveriesWindowPresenter discoveriesWindow = null,
-            ResourcesWindowPresenter resourcesWindow = null)
+            ResourcesWindowPresenter resourcesWindow = null,
+            PeopleWindowPresenter peopleWindow = null)
         {
             _presentation = presentation;
             _debugWindow = debugWindow;
             _worldSelection = worldSelection;
             _discoveriesWindow = discoveriesWindow;
             _resourcesWindow = resourcesWindow;
+            _peopleWindow = peopleWindow;
 
             _root = new VisualElement
             {
@@ -102,6 +106,7 @@ namespace TheEmptying.Presentation.Menus
             _worldSelection?.ForceCloseForModal();
             _discoveriesWindow?.ForceCloseForModal();
             _resourcesWindow?.ForceCloseForModal();
+            _peopleWindow?.ForceCloseForModal();
 
             _mainPanel.style.display = DisplayStyle.Flex;
             _options.Close();
@@ -119,6 +124,7 @@ namespace TheEmptying.Presentation.Menus
             _worldSelection?.ForceReopenAfterModal();
             _discoveriesWindow?.ForceReopenAfterModal();
             _resourcesWindow?.ForceReopenAfterModal();
+            _peopleWindow?.ForceReopenAfterModal();
         }
 
         /// <summary>Go back one step if Options or a Yes/No question is open; otherwise open or close this menu.</summary>

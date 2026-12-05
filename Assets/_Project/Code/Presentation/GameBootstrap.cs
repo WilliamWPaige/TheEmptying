@@ -115,10 +115,12 @@ namespace TheEmptying.Presentation
         private DiscoveriesWindowPresenter _discoveriesWindow;
         private ResourcesModule _resourcesModule;
         private ResourcesWindowPresenter _resourcesWindow;
+        private PeopleWindowPresenter _peopleWindow;
         private Button _zonesButton;
         private Button _discoveriesButton;
         private Button _resourcesButton;
         private Button _overlaysButton;
+        private Button _peopleButton;
 
         /// <summary>R11: only set before founding; destroyed for good once the kingdom is founded.</summary>
         private StartingSiteMarkerPresenter _siteMarker;
@@ -210,6 +212,7 @@ namespace TheEmptying.Presentation
             BuildDebugWindow();
             BuildDiscoveriesWindow();
             BuildResourcesWindow();
+            BuildPeopleWindow();
             BuildZoningMenu();
             BuildOverlaysMenu();
             RefreshZoneVisibility();
@@ -655,6 +658,13 @@ namespace TheEmptying.Presentation
             _resourcesWindow.Initialize(_uiDocument.rootVisualElement, _resourcesModule, _zonesModule, _simulation.Content);
         }
 
+        /// <summary>R26b: the People window - built once; Load() rebinds it to the freshly loaded PeopleModule.</summary>
+        private void BuildPeopleWindow()
+        {
+            _peopleWindow = gameObject.AddComponent<PeopleWindowPresenter>();
+            _peopleWindow.Initialize(_uiDocument.rootVisualElement, _peopleModule, _worldSelection);
+        }
+
         /// <summary>R26: refreshes the Resources window the moment anything is newly found, and shows the "X found Y: Z can now be harvested." popup, whether or not that window happens to be open. previousResourcesModule/previousPeopleModule (if any) are unsubscribed first, since Load() replaces both module instances on every call.</summary>
         private void WireUpResourceFoundNotifications(ResourcesModule previousResourcesModule, PeopleModule previousPeopleModule)
         {
@@ -703,6 +713,7 @@ namespace TheEmptying.Presentation
                 _debugWindow,
                 _discoveriesWindow,
                 _worldSelection,
+                _peopleWindow,
                 HideToastNow,
                 ShowToast,
                 () => _overlaysMenu?.Close(),
@@ -760,7 +771,7 @@ namespace TheEmptying.Presentation
         private void BuildEscapeMenu()
         {
             _escapeMenu = gameObject.AddComponent<EscapeMenuPresenter>();
-            _escapeMenu.Initialize(_uiDocument.rootVisualElement, this, _debugWindow, _worldSelection, _discoveriesWindow, _resourcesWindow);
+            _escapeMenu.Initialize(_uiDocument.rootVisualElement, this, _debugWindow, _worldSelection, _discoveriesWindow, _resourcesWindow, _peopleWindow);
         }
 
         /// <summary>R11: "Found your kingdom here?" - opened by clicking the starting site marker.</summary>
@@ -942,6 +953,12 @@ namespace TheEmptying.Presentation
             if (_resourcesWindow != null && _resourcesWindow.IsOpen)
             {
                 _resourcesWindow.HandleEscapePressed();
+                return;
+            }
+
+            if (_peopleWindow != null && _peopleWindow.IsOpen)
+            {
+                _peopleWindow.HandleEscapePressed();
                 return;
             }
 
@@ -1292,12 +1309,14 @@ namespace TheEmptying.Presentation
             _hudPanel.Add(BuildHudButton("3x", () => HandleSetSpeed(3)));
             _zonesButton = BuildHudButton("Zones", () => _zoningMenu?.Open());
             _hudPanel.Add(_zonesButton);
-            _overlaysButton = BuildHudButton("Overlays", () => _overlaysMenu?.Toggle());
+            _overlaysButton = BuildHudButton("Overlays", () => OpenHudTabWindow(_overlaysMenu != null && _overlaysMenu.IsOpen, () => _overlaysMenu?.Toggle()));
             _hudPanel.Add(_overlaysButton);
-            _discoveriesButton = BuildHudButton("Discoveries", () => _discoveriesWindow?.Toggle());
+            _discoveriesButton = BuildHudButton("Discoveries", () => OpenHudTabWindow(_discoveriesWindow != null && _discoveriesWindow.IsOpen, () => _discoveriesWindow?.Open()));
             _hudPanel.Add(_discoveriesButton);
-            _resourcesButton = BuildHudButton("Resources", () => _resourcesWindow?.Toggle());
+            _resourcesButton = BuildHudButton("Resources", () => OpenHudTabWindow(_resourcesWindow != null && _resourcesWindow.IsOpen, () => _resourcesWindow?.Open()));
             _hudPanel.Add(_resourcesButton);
+            _peopleButton = BuildHudButton("People", () => OpenHudTabWindow(_peopleWindow != null && _peopleWindow.IsOpen, () => _peopleWindow?.Open()));
+            _hudPanel.Add(_peopleButton);
             _hudPanel.Add(BuildErrorBadge());
             root.Add(_hudPanel);
 
@@ -1343,6 +1362,24 @@ namespace TheEmptying.Presentation
             return button;
         }
 
+        /// <summary>R26b: Resources, Discoveries, People and Overlays act like tabs - opening one closes whichever of them is already open; clicking the open one's own button just closes it (wasOpen true, nothing reopens).</summary>
+        private void OpenHudTabWindow(bool wasOpen, Action openAction)
+        {
+            CloseHudTabWindows();
+            if (!wasOpen)
+            {
+                openAction();
+            }
+        }
+
+        private void CloseHudTabWindows()
+        {
+            _discoveriesWindow?.Close();
+            _resourcesWindow?.Close();
+            _peopleWindow?.Close();
+            _overlaysMenu?.Close();
+        }
+
         private void RefreshHud()
         {
             if (_dateLabel == null)
@@ -1379,6 +1416,11 @@ namespace TheEmptying.Presentation
             if (_overlaysButton != null)
             {
                 _overlaysButton.style.display = foundedButtonsDisplay;
+            }
+
+            if (_peopleButton != null)
+            {
+                _peopleButton.style.display = foundedButtonsDisplay;
             }
         }
 
@@ -1478,6 +1520,7 @@ namespace TheEmptying.Presentation
                 WireUpResourceFoundNotifications(previousResourcesModule, previousPeopleModule);
                 _discoveriesWindow?.Rebind(_discoveryModule, _simulation.Content);
                 _resourcesWindow?.Rebind(_resourcesModule, _zonesModule, _simulation.Content);
+                _peopleWindow?.Rebind(_peopleModule);
                 BuiltInConsoleCommands.RegisterAll(_simulation, this, this);
                 _cameraController?.Rebind(_simulation.Settings, _mapModule);
                 _worldMapView?.Rebind(_mapModule, _pondsModule, _simulation.Settings);
