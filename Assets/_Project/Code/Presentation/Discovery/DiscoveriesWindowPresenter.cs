@@ -3,6 +3,7 @@ using TheEmptying.Core.Content;
 using TheEmptying.Core.Timekeeping;
 using TheEmptying.Modules.Discovery;
 using TheEmptying.Modules.People;
+using TheEmptying.Presentation;
 using UnityEngine;
 using UnityEngine.UIElements;
 
@@ -15,7 +16,7 @@ namespace TheEmptying.Presentation.Discovery
     /// positioned to clear both the debug window (left, up to x=496) and
     /// the info window (right, width 300) on a normal-width screen.
     /// </summary>
-    public sealed class DiscoveriesWindowPresenter : MonoBehaviour
+    public sealed class DiscoveriesWindowPresenter : MonoBehaviour, IModalWindow
     {
         private DiscoveryModule _discoveryModule;
         private ContentDatabase _content;

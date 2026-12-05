@@ -693,7 +693,7 @@ namespace TheEmptying.Presentation
             ShowToast($"{finderName} found {resourceDisplayName}: {items} can now be harvested.");
         }
 
-        /// <summary>R18: the zoning menu and its top-down view - built once; Load() rebinds it to the freshly loaded content. Built after the debug and Discoveries windows, since opening it force-closes both.</summary>
+        /// <summary>R18: the zoning menu and its top-down view - built once; Load() rebinds it to the freshly loaded content. Built after the debug window and every other HUD window, since opening it force-closes all of them.</summary>
         private void BuildZoningMenu()
         {
             _zoningMenu = gameObject.AddComponent<ZoningMenuPresenter>();
@@ -712,6 +712,7 @@ namespace TheEmptying.Presentation
                 _personPresenter,
                 _debugWindow,
                 _discoveriesWindow,
+                _resourcesWindow,
                 _worldSelection,
                 _peopleWindow,
                 HideToastNow,

@@ -13,18 +13,34 @@ namespace TheEmptying.Presentation.People
     /// they're doing right now, sorted by role (Monarch, Advisor, Founder,
     /// Commoner, matching PersonRole's declaration order) then name.
     /// Clicking a row selects that person (same as clicking them in the
-    /// world) and centers the camera on them. Refreshes every frame while
-    /// open, since a person's current action (and its thought) can change
-    /// on any tick with no event of its own. Built entirely in C# (like the
-    /// Resources and Discoveries windows), positioned the same way.
+    /// world) and centers the camera on them. Built entirely in C# (like
+    /// the Resources and Discoveries windows), positioned the same way.
+    ///
+    /// R26c: rows are built once (and again only when someone's added or
+    /// removed - a person's name and role never change once set, so a
+    /// fixed population's sort order never changes either); every frame
+    /// while open, only each row's thought label is pushed in place. Rows
+    /// used to be cleared and rebuilt from scratch every single frame,
+    /// which could destroy the row under the mouse between press and
+    /// release and swallow the click - the same bug the Cheats tab had in
+    /// R2, fixed there (RebuildCheatsStructure/RefreshCheatValuesInPlace
+    /// in DebugWindowPresenter) the same way.
     /// </summary>
-    public sealed class PeopleWindowPresenter : MonoBehaviour
+    public sealed class PeopleWindowPresenter : MonoBehaviour, IModalWindow
     {
+        /// <summary>One row's thought label, kept so it can be updated in place each frame without rebuilding the row it belongs to.</summary>
+        private sealed class PersonRowBinding
+        {
+            public Label ThoughtLabel;
+        }
+
         private PeopleModule _peopleModule;
         private WorldSelectionPresenter _worldSelection;
 
         private VisualElement _root;
         private ScrollView _listView;
+
+        private readonly Dictionary<EntityId, PersonRowBinding> _rowBindings = new Dictionary<EntityId, PersonRowBinding>();
 
         /// <summary>What was open right before the Escape menu or zoning menu force-closed this window, for ForceReopenAfterModal to restore; false if it wasn't open at the time.</summary>
         private bool _wasOpenBeforeModalClose;
@@ -60,7 +76,7 @@ namespace TheEmptying.Presentation.People
         public void Open()
         {
             _root.style.display = DisplayStyle.Flex;
-            RefreshList();
+            RebuildRows();
         }
 
         public void Close()
@@ -93,13 +109,42 @@ namespace TheEmptying.Presentation.People
             Open();
         }
 
-        /// <summary>Every person's action (and thought) can change on any tick with no event to hook; while open, the list just rebuilds itself every frame.</summary>
         private void Update()
         {
-            if (IsOpen)
+            if (!IsOpen)
             {
-                RefreshList();
+                return;
             }
+
+            if (PopulationChanged())
+            {
+                RebuildRows();
+            }
+            else
+            {
+                RefreshThoughtsInPlace();
+            }
+        }
+
+        /// <summary>True if anyone currently shown no longer exists, or anyone alive isn't shown yet - the only two reasons the row list itself needs rebuilding.</summary>
+        private bool PopulationChanged()
+        {
+            if (_peopleModule == null)
+            {
+                return _rowBindings.Count != 0;
+            }
+
+            int liveCount = 0;
+            foreach (KeyValuePair<EntityId, PersonState> row in _peopleModule.People)
+            {
+                liveCount++;
+                if (!_rowBindings.ContainsKey(row.Key))
+                {
+                    return true;
+                }
+            }
+
+            return liveCount != _rowBindings.Count;
         }
 
         private void BuildUi(VisualElement uiRoot)
@@ -134,9 +179,11 @@ namespace TheEmptying.Presentation.People
             uiRoot.Add(_root);
         }
 
-        private void RefreshList()
+        /// <summary>Clears and rebuilds every row - only called when the window opens or the population actually changes, never just to push a new thought.</summary>
+        private void RebuildRows()
         {
             _listView.Clear();
+            _rowBindings.Clear();
 
             if (_peopleModule == null)
             {
@@ -153,7 +200,23 @@ namespace TheEmptying.Presentation.People
 
             foreach (KeyValuePair<EntityId, PersonState> row in sorted)
             {
-                _listView.Add(BuildRow(row.Key, row.Value));
+                _rowBindings[row.Key] = BuildRow(row.Key, row.Value);
+            }
+        }
+
+        private void RefreshThoughtsInPlace()
+        {
+            if (_peopleModule == null)
+            {
+                return;
+            }
+
+            foreach (KeyValuePair<EntityId, PersonRowBinding> binding in _rowBindings)
+            {
+                if (_peopleModule.TryGetPerson(binding.Key, out PersonState person))
+                {
+                    binding.Value.ThoughtLabel.text = ThoughtTextFor(person);
+                }
             }
         }
 
@@ -166,7 +229,14 @@ namespace TheEmptying.Presentation.People
                 .ToList();
         }
 
-        private VisualElement BuildRow(EntityId id, PersonState person)
+        private static string ThoughtTextFor(PersonState person)
+        {
+            return person.CurrentAction != null && !string.IsNullOrEmpty(person.CurrentAction.Thought)
+                ? person.CurrentAction.Thought
+                : string.Empty;
+        }
+
+        private PersonRowBinding BuildRow(EntityId id, PersonState person)
         {
             var row = new VisualElement
             {
@@ -188,12 +258,12 @@ namespace TheEmptying.Presentation.People
             titleRow.Add(new Label(person.Role.ToString()) { style = { color = new Color(0.8f, 0.8f, 0.8f) } });
             row.Add(titleRow);
 
-            string thought = person.CurrentAction != null && !string.IsNullOrEmpty(person.CurrentAction.Thought)
-                ? person.CurrentAction.Thought
-                : string.Empty;
-            row.Add(new Label(thought) { style = { color = new Color(0.75f, 0.75f, 0.75f), whiteSpace = WhiteSpace.Normal } });
+            var thoughtLabel = new Label(ThoughtTextFor(person)) { style = { color = new Color(0.75f, 0.75f, 0.75f), whiteSpace = WhiteSpace.Normal } };
+            row.Add(thoughtLabel);
 
-            return row;
+            _listView.Add(row);
+
+            return new PersonRowBinding { ThoughtLabel = thoughtLabel };
         }
     }
 }

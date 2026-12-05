@@ -6,6 +6,7 @@ using TheEmptying.Modules.Map;
 using TheEmptying.Modules.People;
 using TheEmptying.Modules.Ponds;
 using TheEmptying.Modules.Zones;
+using TheEmptying.Presentation;
 using TheEmptying.Presentation.Content;
 using TheEmptying.Presentation.People;
 using TheEmptying.Presentation.World;
@@ -29,7 +30,7 @@ namespace TheEmptying.Presentation.Selection
     /// reach this. R11 also checks the starting site marker first, while
     /// it still exists.
     /// </summary>
-    public sealed class WorldSelectionPresenter : MonoBehaviour
+    public sealed class WorldSelectionPresenter : MonoBehaviour, IModalWindow
     {
         private PeopleModule _peopleModule;
         private MapModule _mapModule;

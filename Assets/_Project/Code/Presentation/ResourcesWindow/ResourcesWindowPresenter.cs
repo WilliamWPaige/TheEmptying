@@ -2,6 +2,7 @@ using TheEmptying.Core.Content;
 using TheEmptying.Core.Timekeeping;
 using TheEmptying.Modules.Resources;
 using TheEmptying.Modules.Zones;
+using TheEmptying.Presentation;
 using UnityEngine;
 using UnityEngine.UIElements;
 
@@ -13,7 +14,7 @@ namespace TheEmptying.Presentation.ResourcesWindow
     /// and an info button showing who found it and when. Built entirely in
     /// C# (like the Discoveries window), positioned the same way.
     /// </summary>
-    public sealed class ResourcesWindowPresenter : MonoBehaviour
+    public sealed class ResourcesWindowPresenter : MonoBehaviour, IModalWindow
     {
         private ResourcesModule _resourcesModule;
         private ZonesModule _zonesModule;

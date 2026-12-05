@@ -8,6 +8,7 @@ using TheEmptying.Modules.Zones;
 using TheEmptying.Presentation.DevTools;
 using TheEmptying.Presentation.Discovery;
 using TheEmptying.Presentation.People;
+using TheEmptying.Presentation.ResourcesWindow;
 using TheEmptying.Presentation.Selection;
 using TheEmptying.Presentation.World;
 using UnityEngine;
@@ -64,8 +65,12 @@ namespace TheEmptying.Presentation.Zones
         private PersonPresenter _personPresenter;
         private DebugWindowPresenter _debugWindow;
         private DiscoveriesWindowPresenter _discoveriesWindow;
+        private ResourcesWindowPresenter _resourcesWindow;
         private WorldSelectionPresenter _worldSelection;
         private PeopleWindowPresenter _peopleWindow;
+
+        /// <summary>R26c: every HUD window the zoning view must hide while open and restore afterward - one list, built once in Initialize, so adding a window here can't be forgotten the way _resourcesWindow was before this.</summary>
+        private readonly List<IModalWindow> _modalWindows = new List<IModalWindow>();
         private Action _hideToast;
         private Action<string> _showToast;
         private Action _closeSmallPopups;
@@ -157,6 +162,7 @@ namespace TheEmptying.Presentation.Zones
             PersonPresenter personPresenter,
             DebugWindowPresenter debugWindow,
             DiscoveriesWindowPresenter discoveriesWindow,
+            ResourcesWindowPresenter resourcesWindow,
             WorldSelectionPresenter worldSelection,
             PeopleWindowPresenter peopleWindow,
             Action hideToast,
@@ -179,6 +185,7 @@ namespace TheEmptying.Presentation.Zones
             _personPresenter = personPresenter;
             _debugWindow = debugWindow;
             _discoveriesWindow = discoveriesWindow;
+            _resourcesWindow = resourcesWindow;
             _worldSelection = worldSelection;
             _peopleWindow = peopleWindow;
             _hideToast = hideToast;
@@ -187,12 +194,26 @@ namespace TheEmptying.Presentation.Zones
             _onZoneCreated = onZoneCreated;
             _onOpenStateChanged = onOpenStateChanged;
 
+            _modalWindows.Clear();
+            AddModalWindow(_discoveriesWindow);
+            AddModalWindow(_resourcesWindow);
+            AddModalWindow(_worldSelection);
+            AddModalWindow(_peopleWindow);
+
             _brushPreview = new BrushPreviewVisual(transform);
             _paintVisual = new ZoneVisual(transform, Color.white, collidable: false);
             _floatingOrigin.Shifted += delta => transform.position -= delta;
 
             BuildPanel();
             uiRoot.Add(_root);
+        }
+
+        private void AddModalWindow(IModalWindow window)
+        {
+            if (window != null)
+            {
+                _modalWindows.Add(window);
+            }
         }
 
         /// <summary>After a load, the content, map and zones are new instances; a currently-open zoning view is abandoned rather than left showing stale content.</summary>
@@ -304,9 +325,11 @@ namespace TheEmptying.Presentation.Zones
             _closeSmallPopups?.Invoke();
             _hudPanel.style.display = DisplayStyle.None;
             _debugWindow?.ForceClose();
-            _discoveriesWindow?.ForceCloseForModal();
-            _worldSelection?.ForceCloseForModal();
-            _peopleWindow?.ForceCloseForModal();
+
+            foreach (IModalWindow window in _modalWindows)
+            {
+                window.ForceCloseForModal();
+            }
 
             _decorations?.SetVisible(false);
             _personPresenter?.SetVisible(false);
@@ -356,9 +379,12 @@ namespace TheEmptying.Presentation.Zones
             _personPresenter?.SetVisible(true);
 
             _debugWindow?.ForceReopen();
-            _discoveriesWindow?.ForceReopenAfterModal();
-            _worldSelection?.ForceReopenAfterModal();
-            _peopleWindow?.ForceReopenAfterModal();
+
+            foreach (IModalWindow window in _modalWindows)
+            {
+                window.ForceReopenAfterModal();
+            }
+
             _hudPanel.style.display = DisplayStyle.Flex;
 
             _presentation.SetPaused(_pausedBeforeOpen);
