@@ -184,14 +184,14 @@ namespace TheEmptying.Modules.People
         private const string LeadershipSkillId = "skill.leadership";
         private const string SpeechSkillId = "skill.speech";
 
-        /// <summary>R13: the one skill digging grubs builds, for food or for stockpile work - not a setting, the design names this specific skill.</summary>
-        private const string ForagingSkillId = "skill.foraging";
+        /// <summary>R13: the one skill digging grubs builds, for food or for stockpile work - not a setting, the design names this specific skill. R27: public so JobsModule can check it against DislikedSkillIds/LikedSkillIds without this module knowing Jobs exists.</summary>
+        public const string ForagingSkillId = "skill.foraging";
 
-        /// <summary>R23: the skill picking up and hauling a loose item builds - not a setting, the design names this specific skill.</summary>
-        private const string HaulingSkillId = "skill.hauling";
+        /// <summary>R23: the skill picking up and hauling a loose item builds - not a setting, the design names this specific skill. R27: public, see ForagingSkillId.</summary>
+        public const string HaulingSkillId = "skill.hauling";
 
-        /// <summary>R26: the skill scouting builds - not a setting, the design names this specific skill.</summary>
-        private const string ScoutingSkillId = "skill.scouting";
+        /// <summary>R26: the skill scouting builds - not a setting, the design names this specific skill. R27: public, see ForagingSkillId.</summary>
+        public const string ScoutingSkillId = "skill.scouting";
 
         /// <summary>R23: how far (in meters) a loose item may be from a person for fair-game work to consider it (TEMPORARY placeholder).</summary>
         public const string LooseItemHaulReachMetersSettingId = "setting.people.loose_item_haul_reach_meters";
@@ -527,6 +527,23 @@ namespace TheEmptying.Modules.People
             foreach (KeyValuePair<EntityId, PersonState> row in _people.Rows())
             {
                 row.Value.Comfort = meter;
+            }
+        }
+
+        /// <summary>R27: who currently holds the Scout/Hauler/Forager job - set by ModuleCatalog once JobsModule exists, so this module never references Jobs by name. Null (the default, used by isolated tests that build PeopleModule without Jobs) falls back to the old R26 ambition/stand-in rule for Scout, and to "nobody" for Hauler/Forager.</summary>
+        public Func<EntityId, bool> ScoutJobHolderPredicate { get; set; }
+        public Func<EntityId, bool> HaulerJobHolderPredicate { get; set; }
+        public Func<EntityId, bool> ForagerJobHolderPredicate { get; set; }
+
+        /// <summary>R27: the Forager priority list (rank order), for a Forager job holder to choose what to gather next.</summary>
+        public Func<IReadOnlyList<string>> ForagerPriorityItemsProvider { get; set; }
+
+        /// <summary>R27: lets another module (Jobs) leave a short note on someone's personal log, the same way skill-ups and deliveries do.</summary>
+        public void AddPersonNote(EntityId personId, string text, long tick)
+        {
+            if (TryGetPerson(personId, out PersonState person))
+            {
+                PushNote(person, text, tick);
             }
         }
 
@@ -1696,8 +1713,8 @@ namespace TheEmptying.Modules.People
                 PostItemHeld(action.GatherItemId);
                 person.AddCarried(action.GatherItemId, 1);
 
-                // R26: a bonus item (e.g. flint while gathering rock) is only ever picked up while its own Harvest toggle is on - gathering the primary item itself is unaffected.
-                if (!string.IsNullOrEmpty(action.BonusItemId) && action.BonusChance > 0 && _resourcesModule.IsHarvestOn(action.BonusItemId))
+                // R26/R27: a bonus item (e.g. flint while gathering rock) is only ever picked up once it's been found - gathering the primary item itself is unaffected.
+                if (!string.IsNullOrEmpty(action.BonusItemId) && action.BonusChance > 0 && _resourcesModule.IsFound(action.BonusItemId))
                 {
                     SimRandom bonusRandom = _randomService.GetStream(ActionsStreamName);
                     if (bonusRandom.Chance((float)action.BonusChance))
@@ -1901,39 +1918,44 @@ namespace TheEmptying.Modules.People
                         return;
                     }
 
-                    // R24: loose pickups and Move-order hauling both come before gathering, nearest first - a tie favors the loose pickup.
-                    CellCoord haulSearchCell = _mapModule.WorldToCell(person.WorldX, person.WorldZ);
-                    bool foundLoose = TryFindNearestLooseItemForHauling(id, haulSearchCell, out EntityId looseItemToHaul, out CellCoord looseItemCell);
-                    bool foundMove = TryFindNearestMoveOrderHaulingWork(id, haulSearchCell, out EntityId moveSourceZoneId, out EntityId moveTargetZoneId, out string moveItemId, out CellCoord moveApproachCell);
-
-                    if (foundLoose && (!foundMove || DistanceSquaredBetweenCells(haulSearchCell, looseItemCell) <= DistanceSquaredBetweenCells(haulSearchCell, moveApproachCell)))
+                    // R27: a Hauler looks for loose pickups and Move-order hauling, nearest first (a tie favors the loose pickup); a Forager looks for the top-ranked item some stockpile can take. Neither is anyone's job unless the crown hired them for it.
+                    if (ShouldThisPersonHaul(id))
                     {
-                        person.HaulingLooseItemId = looseItemToHaul;
-                        person.Goal = PersonGoal.HaulingLooseItem;
-                        LogDecision(person, $"a loose item at {looseItemCell} is fair game - hauling it before gathering anything.");
-                        DecideNextAction(id, person, tick);
-                        return;
+                        CellCoord haulSearchCell = _mapModule.WorldToCell(person.WorldX, person.WorldZ);
+                        bool foundLoose = TryFindNearestLooseItemForHauling(id, haulSearchCell, out EntityId looseItemToHaul, out CellCoord looseItemCell);
+                        bool foundMove = TryFindNearestMoveOrderHaulingWork(id, haulSearchCell, out EntityId moveSourceZoneId, out EntityId moveTargetZoneId, out string moveItemId, out CellCoord moveApproachCell);
+
+                        if (foundLoose && (!foundMove || DistanceSquaredBetweenCells(haulSearchCell, looseItemCell) <= DistanceSquaredBetweenCells(haulSearchCell, moveApproachCell)))
+                        {
+                            person.HaulingLooseItemId = looseItemToHaul;
+                            person.Goal = PersonGoal.HaulingLooseItem;
+                            LogDecision(person, $"a loose item at {looseItemCell} is fair game - hauling it before gathering anything.");
+                            DecideNextAction(id, person, tick);
+                            return;
+                        }
+
+                        if (foundMove)
+                        {
+                            person.MoveOrderSourceZoneId = moveSourceZoneId;
+                            person.ForagingDeliveryZoneId = moveTargetZoneId;
+                            person.ForagingItemId = moveItemId;
+                            person.Goal = PersonGoal.HaulingStockpileMove;
+                            LogDecision(person, $"stockpile {moveSourceZoneId} has a move order needing {moveItemId} hauled to {moveTargetZoneId} - taking it on before gathering anything.");
+                            DecideNextAction(id, person, tick);
+                            return;
+                        }
                     }
 
-                    if (foundMove)
+                    if (ShouldThisPersonForage(id))
                     {
-                        person.MoveOrderSourceZoneId = moveSourceZoneId;
-                        person.ForagingDeliveryZoneId = moveTargetZoneId;
-                        person.ForagingItemId = moveItemId;
-                        person.Goal = PersonGoal.HaulingStockpileMove;
-                        LogDecision(person, $"stockpile {moveSourceZoneId} has a move order needing {moveItemId} hauled to {moveTargetZoneId} - taking it on before gathering anything.");
-                        DecideNextAction(id, person, tick);
-                        return;
-                    }
-
-                    List<string> eligibleForagingItems = GetEligibleForagingItems();
-                    if (eligibleForagingItems.Count > 0 && ChooseToForageInsteadOfIdle(person))
-                    {
-                        SimRandom forageChoiceRandom = _randomService.GetStream(ActionsStreamName);
-                        person.ForagingItemId = eligibleForagingItems[forageChoiceRandom.NextInt(0, eligibleForagingItems.Count)];
-                        person.Goal = PersonGoal.ForagingForStockpile;
-                        DecideNextAction(id, person, tick);
-                        return;
+                        string itemToForage = ChooseForagerPriorityItem();
+                        if (!string.IsNullOrEmpty(itemToForage))
+                        {
+                            person.ForagingItemId = itemToForage;
+                            person.Goal = PersonGoal.ForagingForStockpile;
+                            DecideNextAction(id, person, tick);
+                            return;
+                        }
                     }
 
                     if (person.CurrentAction != null && person.CurrentAction.Kind == ActionKind.Idle)
@@ -2177,7 +2199,39 @@ namespace TheEmptying.Modules.People
         /// <summary>R26: true if this person is the one who should be scouting right now - either they genuinely have the adventure ambition, or nobody alive does and they're the quiet stand-in (see GetActingScoutId).</summary>
         private bool ShouldThisPersonScout(EntityId id, PersonState person)
         {
+            if (ScoutJobHolderPredicate != null)
+            {
+                return ScoutJobHolderPredicate(id);
+            }
+
             return person.AdventureAmbition || GetActingScoutId() == id;
+        }
+
+        private bool ShouldThisPersonHaul(EntityId id) => HaulerJobHolderPredicate != null && HaulerJobHolderPredicate(id);
+
+        private bool ShouldThisPersonForage(EntityId id) => ForagerJobHolderPredicate != null && ForagerJobHolderPredicate(id);
+
+        /// <summary>R27: the highest-ranked item on the Forager priority list that some crown stockpile currently has room for; null if none of them do.</summary>
+        private string ChooseForagerPriorityItem()
+        {
+            IReadOnlyList<string> priority = ForagerPriorityItemsProvider?.Invoke();
+            if (priority == null)
+            {
+                return null;
+            }
+
+            foreach (string itemId in priority)
+            {
+                foreach (KeyValuePair<EntityId, ZoneState> row in _zonesModule.Stockpiles)
+                {
+                    if (_zonesModule.GetRemainingRoomForItem(row.Key, itemId) > 0)
+                    {
+                        return itemId;
+                    }
+                }
+            }
+
+            return null;
         }
 
         /// <summary>R26: with nobody alive holding the real adventure ambition, the one person (never the Monarch) quietly standing in for it - the lowest entity Id among the living, for a deterministic, stable choice nobody else could also land on. Null once a real adventurer exists.</summary>
@@ -2556,11 +2610,6 @@ namespace TheEmptying.Modules.People
             double maxDistanceMeters = _settings.Get(PathfindingMaxDistanceMetersSettingId);
             CellCoord currentCell = _mapModule.WorldToCell(person.WorldX, person.WorldZ);
 
-            if (person.IsCarryingAnything && !CanAffordAtLeastOne(itemId) && TryDeliverLeftoverGoodsHome(id, person, currentCell, tick))
-            {
-                return;
-            }
-
             int carryCapacity = ItemCarryAmount(itemId);
 
             bool haveValidTarget = person.ForagingDeliveryZoneId.HasValue && _zonesModule.TryGetZone(person.ForagingDeliveryZoneId.Value, out ZoneState _);
@@ -2617,7 +2666,7 @@ namespace TheEmptying.Modules.People
 
             if (IsInsideZone(currentCell, targetZoneId))
             {
-                DeliverCarriedGoodsAndPay(person, targetZoneId, tick);
+                DeliverCarriedGoods(person, targetZoneId, tick);
                 person.ForagingDeliveryZoneId = null;
                 person.Goal = PersonGoal.None;
                 person.ForagingItemId = string.Empty;
@@ -2680,7 +2729,6 @@ namespace TheEmptying.Modules.People
 
             List<KeyValuePair<EntityId, LooseItemState>> ordered = _looseItemsModule.Items
                 .Where(row => row.Value.Amount > 0
-                    && _resourcesModule.IsHarvestOn(row.Value.ItemContentId)
                     && !(_reservedCells.TryGetValue(row.Value.Cell, out EntityId reservedBy) && reservedBy != selfId)
                     && _zonesModule.Stockpiles.Any(z => _zonesModule.GetRemainingRoomForItem(z.Key, row.Value.ItemContentId) > 0))
                 .OrderBy(row => DistanceSquared(startWorldX, startWorldZ, (row.Value.Cell.X + 0.5) * cellSize, (row.Value.Cell.Z + 0.5) * cellSize))
@@ -2909,90 +2957,6 @@ namespace TheEmptying.Modules.People
             }
 
             return false;
-        }
-
-        /// <summary>R13b: goods never vanish - when no stockpile has room for what's carried (or the treasury can't currently pay for it), walk it home and add it to the shared stash instead of holding it indefinitely.</summary>
-        private bool TryDeliverLeftoverGoodsHome(EntityId id, PersonState person, CellCoord currentCell, long tick)
-        {
-            if (!person.HomeBuildingId.HasValue || !_buildingsModule.TryGetBuilding(person.HomeBuildingId.Value, out BuildingState home))
-            {
-                return false;
-            }
-
-            if (currentCell == home.DoorCell)
-            {
-                LogDecision(person, "no stockpile has room (or the treasury can't pay) - depositing carried goods at home instead.");
-                foreach (KeyValuePair<string, int> carried in person.CarriedItems)
-                {
-                    DepositIntoHomeStash(person.HomeBuildingId.Value, carried.Key, carried.Value);
-                }
-
-                person.CarriedItems.Clear();
-                person.Goal = PersonGoal.None;
-                person.ForagingItemId = string.Empty;
-                DecideNextAction(id, person, tick);
-                return true;
-            }
-
-            LogDecision(person, "no stockpile has room (or the treasury can't pay) - taking carried goods home instead.");
-            StartWalk(id, person, home.DoorCell, "No stockpile has room - taking it home instead.", tick);
-            return true;
-        }
-
-        /// <summary>R15/R26: grub, stick or rock - whichever of the three base goods has its Harvest toggle on, some crown stockpile still has room for, and the treasury can currently afford to pay for at least one of.</summary>
-        private List<string> GetEligibleForagingItems()
-        {
-            var eligible = new List<string>();
-            AddForagingCandidateIfEligible(GrubItemId(), eligible);
-
-            foreach (string resourceId in GatherableResourceIds)
-            {
-                ResourceContent resource = ResourceContentById(resourceId);
-                if (resource != null && !resource.GatherItem.IsEmpty)
-                {
-                    AddForagingCandidateIfEligible(resource.GatherItem.Id, eligible);
-                }
-            }
-
-            return eligible;
-        }
-
-        /// <summary>R26: only an item the crown actually buys (found, and its Harvest toggle on) is ever chosen as something to go gather more of - a carrier already holding an unharvested item still delivers it (see DecideForagingForStockpile's own default-case entry), unaffected by this.</summary>
-        private void AddForagingCandidateIfEligible(string itemId, List<string> eligible)
-        {
-            if (string.IsNullOrEmpty(itemId) || eligible.Contains(itemId) || !_resourcesModule.IsHarvestOn(itemId) || !CanAffordAtLeastOne(itemId))
-            {
-                return;
-            }
-
-            foreach (KeyValuePair<EntityId, ZoneState> row in _zonesModule.Stockpiles)
-            {
-                if (_zonesModule.GetRemainingRoomForItem(row.Key, itemId) > 0)
-                {
-                    eligible.Add(itemId);
-                    return;
-                }
-            }
-        }
-
-        private bool CanAffordAtLeastOne(string itemId) => _treasuryTenthCopper >= ItemBaseValueTenthCopper(itemId);
-
-        /// <summary>R13: weighs foraging (the only kind of work there is, so far) against idling by this person's like/dislike of Foraging specifically.</summary>
-        private bool ChooseToForageInsteadOfIdle(PersonState person)
-        {
-            double forageWeight = 1.0;
-            if (person.LikedSkillIds.Contains(ForagingSkillId))
-            {
-                forageWeight = _settings.Get(LikedWorkChoiceWeightSettingId);
-            }
-            else if (person.DislikedSkillIds.Contains(ForagingSkillId))
-            {
-                forageWeight = _settings.Get(DislikedWorkChoiceWeightSettingId);
-            }
-
-            double pForage = forageWeight / (forageWeight + 1.0);
-            SimRandom random = _randomService.GetStream(ActionsStreamName);
-            return random.Chance((float)pForage);
         }
 
         private bool TryFindNearestFoodSource(EntityId selfId, PersonState person, CellCoord startCell, out CellCoord approachCell, out EntityId? zoneId, out bool isHome, out bool isMound, out EntityId? looseItemId)
@@ -3572,7 +3536,8 @@ namespace TheEmptying.Modules.People
         /// accepted at all and stays carried, for the caller to take
         /// elsewhere; goods never vanish.
         /// </summary>
-        private void DeliverCarriedGoodsAndPay(PersonState person, EntityId zoneId, long tick)
+        /// <summary>R27: crown work is paid by wages, not by delivery - a Forager or Hauler just puts whatever they're carrying into the stockpile, as much as it has room for.</summary>
+        private void DeliverCarriedGoods(PersonState person, EntityId zoneId, long tick)
         {
             foreach (KeyValuePair<string, int> carried in person.CarriedItems.ToList())
             {
@@ -3589,27 +3554,14 @@ namespace TheEmptying.Modules.People
                     continue;
                 }
 
-                int costTenthCopper = roomAvailable * ItemBaseValueTenthCopper(itemId);
-                if (_treasuryTenthCopper < costTenthCopper)
-                {
-                    // Nobody works for free: not accepted at all, even partially - it stays carried.
-                    continue;
-                }
-
                 (int added, int _, string _) = _zonesModule.TryAddItemToStockpile(zoneId, itemId, roomAvailable);
                 if (added <= 0)
                 {
                     continue;
                 }
 
-                int actualCostTenthCopper = added * ItemBaseValueTenthCopper(itemId);
-                _treasuryTenthCopper -= actualCostTenthCopper;
-                person.WalletTenthCopper += actualCostTenthCopper;
                 person.RemoveCarried(itemId, added);
-
-                string paidText = FormatTenthCopper(actualCostTenthCopper);
-                LogDecision(person, $"delivered {added} {itemId} to the stockpile, paid {paidText}.");
-                PushNote(person, $"Paid {paidText} for {added} {DisplayNameForItem(itemId)}.", tick);
+                LogDecision(person, $"delivered {added} {itemId} to the stockpile.");
             }
         }
 
@@ -3649,16 +3601,6 @@ namespace TheEmptying.Modules.People
             }
 
             return 1;
-        }
-
-        private int ItemBaseValueTenthCopper(string itemContentId)
-        {
-            if (_content.TryGet(BuiltInContentTypes.ItemTypeName, itemContentId, out ContentEntry entry) && entry.Definition is ItemContent item)
-            {
-                return item.BaseValueTenthCopper;
-            }
-
-            return 0;
         }
 
         private string DisplayNameForItem(string itemContentId)

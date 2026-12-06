@@ -68,6 +68,7 @@ namespace TheEmptying.Presentation.Zones
         private ResourcesWindowPresenter _resourcesWindow;
         private WorldSelectionPresenter _worldSelection;
         private PeopleWindowPresenter _peopleWindow;
+        private IModalWindow _jobsWindow;
 
         /// <summary>R26c: every HUD window the zoning view must hide while open and restore afterward - one list, built once in Initialize, so adding a window here can't be forgotten the way _resourcesWindow was before this.</summary>
         private readonly List<IModalWindow> _modalWindows = new List<IModalWindow>();
@@ -165,6 +166,7 @@ namespace TheEmptying.Presentation.Zones
             ResourcesWindowPresenter resourcesWindow,
             WorldSelectionPresenter worldSelection,
             PeopleWindowPresenter peopleWindow,
+            IModalWindow jobsWindow,
             Action hideToast,
             Action<string> showToast,
             Action closeSmallPopups,
@@ -188,6 +190,7 @@ namespace TheEmptying.Presentation.Zones
             _resourcesWindow = resourcesWindow;
             _worldSelection = worldSelection;
             _peopleWindow = peopleWindow;
+            _jobsWindow = jobsWindow;
             _hideToast = hideToast;
             _showToast = showToast;
             _closeSmallPopups = closeSmallPopups;
@@ -199,6 +202,7 @@ namespace TheEmptying.Presentation.Zones
             AddModalWindow(_resourcesWindow);
             AddModalWindow(_worldSelection);
             AddModalWindow(_peopleWindow);
+            AddModalWindow(_jobsWindow);
 
             _brushPreview = new BrushPreviewVisual(transform);
             _paintVisual = new ZoneVisual(transform, Color.white, collidable: false);

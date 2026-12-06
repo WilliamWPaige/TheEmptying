@@ -68,7 +68,8 @@ namespace TheEmptying.Presentation.Content
             SpoilTimeMinutes = asset.SpoilTimeMinutes,
             Size = asset.Size,
             StackModelCount = asset.StackModels.Count,
-            PileShape = asset.PileShape
+            PileShape = asset.PileShape,
+            NeedsNoTools = asset.NeedsNoTools
         };
 
         private static ResourceContent ToRecord(ResourceAsset asset) => new ResourceContent

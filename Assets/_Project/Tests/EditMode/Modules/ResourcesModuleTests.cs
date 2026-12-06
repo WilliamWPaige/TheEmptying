@@ -11,21 +11,20 @@ using TheEmptying.Tests.EditMode.Startup;
 
 namespace TheEmptying.Tests.EditMode.Modules
 {
-    /// <summary>R26: the found-items ledger itself - starts empty (the crown buys nothing), a find's Harvest toggle starts off, water's toggle can never be switched on, and the whole ledger survives a save and load round trip.</summary>
+    /// <summary>R26: the found-items ledger itself - starts empty, and survives a save and load round trip. R27: the per-item Harvest toggle this module used to carry is retired; an old (version 1) save's toggle bool is read and discarded.</summary>
     public class ResourcesModuleTests
     {
         [Test]
-        public void NewModule_StartsWithNothingFound_AndBuysNothing()
+        public void NewModule_StartsWithNothingFound()
         {
             var resources = new ResourcesModule();
 
             Assert.IsEmpty(resources.FoundItems);
             Assert.IsFalse(resources.IsFound("item.stick"));
-            Assert.IsFalse(resources.IsHarvestOn("item.stick"));
         }
 
         [Test]
-        public void TryRecordFind_RecordsTheFinderAndTick_WithHarvestStartingOff_AndNeverRecordsTheSameItemTwice()
+        public void TryRecordFind_RecordsTheFinderAndTick_AndNeverRecordsTheSameItemTwice()
         {
             var resources = new ResourcesModule();
 
@@ -34,7 +33,6 @@ namespace TheEmptying.Tests.EditMode.Modules
             Assert.IsTrue(resources.TryGetFound("item.stick", out FoundResourceEntry entry));
             Assert.AreEqual("Mara", entry.FinderName);
             Assert.AreEqual(100, entry.FoundTick);
-            Assert.IsFalse(entry.HarvestOn, "The crown buys nothing until the player turns harvest on.");
 
             Assert.IsFalse(resources.TryRecordFind("item.stick", "Someone Else", 200), "The same item can only ever be found once.");
             Assert.IsTrue(resources.TryGetFound("item.stick", out FoundResourceEntry unchanged));
@@ -42,34 +40,7 @@ namespace TheEmptying.Tests.EditMode.Modules
         }
 
         [Test]
-        public void SetHarvestOn_TurnsItOnAndOff_ForAFoundItem_ButIsANoOpForOneNeverFound()
-        {
-            var resources = new ResourcesModule();
-            resources.TryRecordFind("item.rock", "Mara", 1);
-
-            resources.SetHarvestOn("item.rock", true);
-            Assert.IsTrue(resources.IsHarvestOn("item.rock"));
-
-            resources.SetHarvestOn("item.rock", false);
-            Assert.IsFalse(resources.IsHarvestOn("item.rock"));
-
-            resources.SetHarvestOn("item.flint", true);
-            Assert.IsFalse(resources.IsHarvestOn("item.flint"), "An item that's never been found can't be toggled on.");
-        }
-
-        [Test]
-        public void SetHarvestOn_NeverTurnsOnForWater_EvenOnceFound()
-        {
-            var resources = new ResourcesModule();
-            resources.TryRecordFind(ResourcesModule.WaterItemId, "Mara", 1);
-
-            resources.SetHarvestOn(ResourcesModule.WaterItemId, true);
-
-            Assert.IsFalse(resources.IsHarvestOn(ResourcesModule.WaterItemId), "Water's Harvest toggle can never be switched on - nobody carries it yet.");
-        }
-
-        [Test]
-        public void SaveAndLoad_FoundResourcesAndTheirToggles_SurviveTheRoundTrip()
+        public void SaveAndLoad_FoundResources_SurviveTheRoundTrip()
         {
             using var core = new TempCoreContentCopy();
             IModule[] modules = ModuleCatalog.CreateModules();
@@ -79,7 +50,6 @@ namespace TheEmptying.Tests.EditMode.Modules
             resourcesBefore.TryRecordFind("item.stick", "Mara", 500);
             resourcesBefore.TryRecordFind("item.rock", "Pell", 900);
             resourcesBefore.TryRecordFind("item.flint", "Pell", 900);
-            resourcesBefore.SetHarvestOn("item.stick", true);
 
             using var stream = new MemoryStream();
             GameSave.Save(simulation, new SaveHeaderInfo { KingdomName = "K", Population = 0 }, stream);
@@ -95,8 +65,29 @@ namespace TheEmptying.Tests.EditMode.Modules
                 Assert.IsTrue(resourcesBefore.TryGetFound(itemId, out FoundResourceEntry beforeEntry));
                 Assert.AreEqual(beforeEntry.FinderName, afterEntry.FinderName);
                 Assert.AreEqual(beforeEntry.FoundTick, afterEntry.FoundTick);
-                Assert.AreEqual(beforeEntry.HarvestOn, afterEntry.HarvestOn);
             }
+        }
+
+        /// <summary>R27: a save written before the Harvest toggle was retired (section version 1) still loads - its extra per-item bool is read and discarded.</summary>
+        [Test]
+        public void Read_OldSaveAtVersion1WithTheRetiredHarvestToggleBool_StillLoads()
+        {
+            var resources = new ResourcesModule();
+
+            using var stream = new MemoryStream();
+            var writer = new SaveWriter(stream);
+            writer.WriteInt(1); // one found item
+            writer.WriteString("item.stick");
+            writer.WriteString("Mara");
+            writer.WriteLong(500);
+            writer.WriteBool(true); // the old Harvest toggle - must be read and discarded, never surfacing anywhere.
+
+            stream.Position = 0;
+            resources.Read(new SaveReader(stream), savedVersion: 1);
+
+            Assert.IsTrue(resources.TryGetFound("item.stick", out FoundResourceEntry entry));
+            Assert.AreEqual("Mara", entry.FinderName);
+            Assert.AreEqual(500, entry.FoundTick);
         }
     }
 }

@@ -36,6 +36,9 @@ namespace TheEmptying.Presentation.Content
         /// <summary>R22: how much of a stockpile spot one pile of this item covers.</summary>
         [SerializeField] private PileShape pileShape = PileShape.Quarter;
 
+        /// <summary>R27: true for an item anyone can gather bare-handed (grubs, sticks, rocks, flint) - the Forager crown job only ever works from these.</summary>
+        [SerializeField] private bool needsNoTools;
+
         /// <summary>R20: a stockpile stack of this item picks one of these at random (and keeps it until it empties). Until William's own models exist, every slot here is left empty, so every stack renders as the placeholder brown boxes. R22: each model now represents this item's own PileShape, not necessarily a full spot.</summary>
         [SerializeField] private List<StackModelDefinition> stackModels = new List<StackModelDefinition>();
 
@@ -53,6 +56,7 @@ namespace TheEmptying.Presentation.Content
         public double SpoilTimeMinutes => spoilTimeMinutes;
         public int Size => size;
         public PileShape PileShape => pileShape;
+        public bool NeedsNoTools => needsNoTools;
         public IReadOnlyList<StackModelDefinition> StackModels => stackModels;
         public Sprite Icon => icon;
 

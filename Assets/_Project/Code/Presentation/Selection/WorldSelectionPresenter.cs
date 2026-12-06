@@ -1,6 +1,7 @@
 using System;
 using TheEmptying.Core.Content;
 using TheEmptying.Modules.Buildings;
+using TheEmptying.Modules.Jobs;
 using TheEmptying.Modules.LooseItems;
 using TheEmptying.Modules.Map;
 using TheEmptying.Modules.People;
@@ -33,6 +34,7 @@ namespace TheEmptying.Presentation.Selection
     public sealed class WorldSelectionPresenter : MonoBehaviour, IModalWindow
     {
         private PeopleModule _peopleModule;
+        private JobsModule _jobsModule;
         private MapModule _mapModule;
         private BuildingsModule _buildingsModule;
         private ZonesModule _zonesModule;
@@ -84,6 +86,7 @@ namespace TheEmptying.Presentation.Selection
 
         public void Initialize(
             PeopleModule peopleModule,
+            JobsModule jobsModule,
             MapModule mapModule,
             BuildingsModule buildingsModule,
             ZonesModule zonesModule,
@@ -104,6 +107,7 @@ namespace TheEmptying.Presentation.Selection
             Action<string> showToast)
         {
             _peopleModule = peopleModule;
+            _jobsModule = jobsModule;
             _mapModule = mapModule;
             _buildingsModule = buildingsModule;
             _zonesModule = zonesModule;
@@ -128,9 +132,10 @@ namespace TheEmptying.Presentation.Selection
         }
 
         /// <summary>After a load, the simulation (and its modules) are new instances; the old selection no longer means anything.</summary>
-        public void Rebind(PeopleModule peopleModule, MapModule mapModule, BuildingsModule buildingsModule, ZonesModule zonesModule, PondsModule pondsModule, LooseItemsModule looseItemsModule, ContentDatabase content)
+        public void Rebind(PeopleModule peopleModule, JobsModule jobsModule, MapModule mapModule, BuildingsModule buildingsModule, ZonesModule zonesModule, PondsModule pondsModule, LooseItemsModule looseItemsModule, ContentDatabase content)
         {
             _peopleModule = peopleModule;
+            _jobsModule = jobsModule;
             _mapModule = mapModule;
             _buildingsModule = buildingsModule;
             _zonesModule = zonesModule;
@@ -184,7 +189,7 @@ namespace TheEmptying.Presentation.Selection
                 return;
             }
 
-            Select(new PersonSelectionTarget(_peopleModule, _content, personId));
+            Select(new PersonSelectionTarget(_peopleModule, _jobsModule, _content, personId));
             CenterCameraOnSelection();
         }
 
@@ -245,7 +250,7 @@ namespace TheEmptying.Presentation.Selection
 
                 if (_personPresenter.TryGetEntityForInstance(hit.collider.gameObject, out EntityId personId))
                 {
-                    Select(new PersonSelectionTarget(_peopleModule, _content, personId));
+                    Select(new PersonSelectionTarget(_peopleModule, _jobsModule, _content, personId));
                     return;
                 }
 

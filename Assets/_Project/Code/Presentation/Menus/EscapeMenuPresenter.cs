@@ -31,6 +31,7 @@ namespace TheEmptying.Presentation.Menus
         private DiscoveriesWindowPresenter _discoveriesWindow;
         private ResourcesWindowPresenter _resourcesWindow;
         private PeopleWindowPresenter _peopleWindow;
+        private IModalWindow _jobsWindow;
 
         private VisualElement _root;
         private VisualElement _mainPanel;
@@ -50,7 +51,8 @@ namespace TheEmptying.Presentation.Menus
             WorldSelectionPresenter worldSelection,
             DiscoveriesWindowPresenter discoveriesWindow = null,
             ResourcesWindowPresenter resourcesWindow = null,
-            PeopleWindowPresenter peopleWindow = null)
+            PeopleWindowPresenter peopleWindow = null,
+            IModalWindow jobsWindow = null)
         {
             _presentation = presentation;
             _debugWindow = debugWindow;
@@ -58,6 +60,7 @@ namespace TheEmptying.Presentation.Menus
             _discoveriesWindow = discoveriesWindow;
             _resourcesWindow = resourcesWindow;
             _peopleWindow = peopleWindow;
+            _jobsWindow = jobsWindow;
 
             _root = new VisualElement
             {
@@ -107,6 +110,7 @@ namespace TheEmptying.Presentation.Menus
             _discoveriesWindow?.ForceCloseForModal();
             _resourcesWindow?.ForceCloseForModal();
             _peopleWindow?.ForceCloseForModal();
+            _jobsWindow?.ForceCloseForModal();
 
             _mainPanel.style.display = DisplayStyle.Flex;
             _options.Close();
@@ -125,6 +129,7 @@ namespace TheEmptying.Presentation.Menus
             _discoveriesWindow?.ForceReopenAfterModal();
             _resourcesWindow?.ForceReopenAfterModal();
             _peopleWindow?.ForceReopenAfterModal();
+            _jobsWindow?.ForceReopenAfterModal();
         }
 
         /// <summary>Go back one step if Options or a Yes/No question is open; otherwise open or close this menu.</summary>

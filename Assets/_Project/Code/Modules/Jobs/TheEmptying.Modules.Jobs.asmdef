@@ -1,0 +1,19 @@
+{
+    "name": "TheEmptying.Modules.Jobs",
+    "rootNamespace": "TheEmptying.Modules.Jobs",
+    "references": [
+        "TheEmptying.Core",
+        "TheEmptying.Modules.People",
+        "TheEmptying.Modules.Resources",
+        "TheEmptying.Modules.Zones"
+    ],
+    "includePlatforms": [],
+    "excludePlatforms": [],
+    "allowUnsafeCode": false,
+    "overrideReferences": false,
+    "precompiledReferences": [],
+    "autoReferenced": true,
+    "defineConstraints": [],
+    "versionDefines": [],
+    "noEngineReferences": false
+}

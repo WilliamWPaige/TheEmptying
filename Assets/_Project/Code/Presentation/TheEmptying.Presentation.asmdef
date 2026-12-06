@@ -11,6 +11,7 @@
         "TheEmptying.Modules.LooseItems",
         "TheEmptying.Modules.Discovery",
         "TheEmptying.Modules.Resources",
+        "TheEmptying.Modules.Jobs",
         "Unity.InputSystem",
         "Newtonsoft.Json"
     ],

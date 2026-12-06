@@ -1,5 +1,6 @@
 using System.Collections.Generic;
 using System.Linq;
+using TheEmptying.Modules.Jobs;
 using TheEmptying.Modules.People;
 using TheEmptying.Presentation.Selection;
 using UnityEngine;
@@ -28,13 +29,15 @@ namespace TheEmptying.Presentation.People
     /// </summary>
     public sealed class PeopleWindowPresenter : MonoBehaviour, IModalWindow
     {
-        /// <summary>One row's thought label, kept so it can be updated in place each frame without rebuilding the row it belongs to.</summary>
+        /// <summary>One row's thought and job labels, kept so they can be updated in place each frame without rebuilding the row they belong to.</summary>
         private sealed class PersonRowBinding
         {
             public Label ThoughtLabel;
+            public Label JobLabel;
         }
 
         private PeopleModule _peopleModule;
+        private JobsModule _jobsModule;
         private WorldSelectionPresenter _worldSelection;
 
         private VisualElement _root;
@@ -47,17 +50,19 @@ namespace TheEmptying.Presentation.People
 
         public bool IsOpen => _root != null && _root.style.display == DisplayStyle.Flex;
 
-        public void Initialize(VisualElement uiRoot, PeopleModule peopleModule, WorldSelectionPresenter worldSelection)
+        public void Initialize(VisualElement uiRoot, PeopleModule peopleModule, JobsModule jobsModule, WorldSelectionPresenter worldSelection)
         {
             _peopleModule = peopleModule;
+            _jobsModule = jobsModule;
             _worldSelection = worldSelection;
             BuildUi(uiRoot);
         }
 
         /// <summary>After a load, the simulation (and its modules) are new instances; this window closes and starts fresh next time it's opened.</summary>
-        public void Rebind(PeopleModule peopleModule)
+        public void Rebind(PeopleModule peopleModule, JobsModule jobsModule)
         {
             _peopleModule = peopleModule;
+            _jobsModule = jobsModule;
             Close();
         }
 
@@ -217,7 +222,16 @@ namespace TheEmptying.Presentation.People
                 {
                     binding.Value.ThoughtLabel.text = ThoughtTextFor(person);
                 }
+
+                binding.Value.JobLabel.text = JobTextFor(binding.Key);
             }
+        }
+
+        /// <summary>R27: the person's crown job, or "None" - called from both row build and in-place refresh.</summary>
+        private string JobTextFor(EntityId id)
+        {
+            JobKind? job = _jobsModule?.GetJobOf(id);
+            return job.HasValue ? job.Value.ToString() : "None";
         }
 
         /// <summary>Role (Monarch, Advisor, Founder, Commoner - PersonRole's declaration order) then name, ordinal. A static pure function so it can be tested without a scene.</summary>
@@ -258,12 +272,15 @@ namespace TheEmptying.Presentation.People
             titleRow.Add(new Label(person.Role.ToString()) { style = { color = new Color(0.8f, 0.8f, 0.8f) } });
             row.Add(titleRow);
 
+            var jobLabel = new Label(JobTextFor(id)) { style = { color = new Color(0.7f, 0.7f, 0.9f) } };
+            row.Add(jobLabel);
+
             var thoughtLabel = new Label(ThoughtTextFor(person)) { style = { color = new Color(0.75f, 0.75f, 0.75f), whiteSpace = WhiteSpace.Normal } };
             row.Add(thoughtLabel);
 
             _listView.Add(row);
 
-            return new PersonRowBinding { ThoughtLabel = thoughtLabel };
+            return new PersonRowBinding { ThoughtLabel = thoughtLabel, JobLabel = jobLabel };
         }
     }
 }

@@ -10,9 +10,11 @@ namespace TheEmptying.Presentation.ResourcesWindow
 {
     /// <summary>
     /// R26: the Resources window - every found item, the total held across
-    /// every stockpile, its Harvest toggle (the crown buys it while on),
-    /// and an info button showing who found it and when. Built entirely in
-    /// C# (like the Discoveries window), positioned the same way.
+    /// every stockpile, and an info button showing who found it and when.
+    /// R27: the Harvest toggle is retired (see the Jobs window instead) -
+    /// this window only ever shows totals and find info now. Built
+    /// entirely in C# (like the Discoveries window), positioned the same
+    /// way.
     /// </summary>
     public sealed class ResourcesWindowPresenter : MonoBehaviour, IModalWindow
     {
@@ -151,12 +153,12 @@ namespace TheEmptying.Presentation.ResourcesWindow
             foreach (var row in _resourcesModule.FoundItems)
             {
                 any = true;
-                _listView.Add(BuildItemRow(row.Key, row.Value));
+                _listView.Add(BuildItemRow(row.Key));
             }
 
             if (!any)
             {
-                _listView.Add(new Label("Nothing's been found yet - the crown buys nothing until a scout finds something.")
+                _listView.Add(new Label("Nothing's been found yet - a scout has to find something first.")
                 {
                     style = { color = new Color(0.7f, 0.7f, 0.7f), whiteSpace = WhiteSpace.Normal }
                 });
@@ -165,7 +167,7 @@ namespace TheEmptying.Presentation.ResourcesWindow
             RefreshDetail();
         }
 
-        private VisualElement BuildItemRow(string itemId, FoundResourceEntry entry)
+        private VisualElement BuildItemRow(string itemId)
         {
             bool isWater = itemId == ResourcesModule.WaterItemId;
             int totalHeld = isWater ? 0 : TotalHeldAcrossStockpiles(itemId);
@@ -177,25 +179,6 @@ namespace TheEmptying.Presentation.ResourcesWindow
             titleRow.Add(new Button(() => SelectEntry(itemId)) { text = "i", style = { width = 22, height = 22 } });
             row.Add(titleRow);
 
-            var toggleRow = new VisualElement { style = { flexDirection = FlexDirection.Row, alignItems = Align.Center, marginTop = 2 } };
-
-            var toggle = new Toggle { value = entry.HarvestOn, style = { marginRight = 4, marginLeft = 0 } };
-            if (isWater)
-            {
-                toggle.SetEnabled(false);
-            }
-            else
-            {
-                toggle.RegisterValueChangedCallback(evt => _resourcesModule.SetHarvestOn(itemId, evt.newValue));
-            }
-
-            toggleRow.Add(toggle);
-            toggleRow.Add(new Label(isWater ? "Harvest (needs containers)" : "Harvest")
-            {
-                style = { color = isWater ? new Color(0.6f, 0.6f, 0.6f) : (entry.HarvestOn ? new Color(0.6f, 0.9f, 0.6f) : new Color(0.75f, 0.75f, 0.75f)) }
-            });
-
-            row.Add(toggleRow);
             return row;
         }
 

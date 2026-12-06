@@ -11,6 +11,7 @@ using TheEmptying.Core.Saves;
 using TheEmptying.Core.Startup;
 using TheEmptying.Core.Timekeeping;
 using TheEmptying.Modules.Buildings;
+using TheEmptying.Modules.Jobs;
 using TheEmptying.Modules.LooseItems;
 using TheEmptying.Modules.Map;
 using TheEmptying.Modules.People;
@@ -1049,9 +1050,9 @@ namespace TheEmptying.Tests.EditMode.Modules
             }
         }
 
-        /// <summary>R15: cash on delivery - dropping 5 sticks (0.2 copper each) in a crown stockpile pays out exactly 1 copper, taken from the treasury and credited to the person's wallet, with no fraction lost.</summary>
+        /// <summary>R27: crown work is paid by wages now, not by delivery - dropping 5 sticks in a crown stockpile moves them in but never touches the treasury or the carrier's wallet.</summary>
         [Test]
-        public void DeliveringFiveSticks_PaysExactlyOneCopper_FromTreasuryToWallet()
+        public void DeliveringGoods_NeverTouchesTreasuryOrWallet()
         {
             using var core = new TempCoreContentCopy();
             IModule[] modules = ModuleCatalog.CreateModules();
@@ -1072,6 +1073,7 @@ namespace TheEmptying.Tests.EditMode.Modules
             people.TryGetPerson(firstId, out PersonState person);
 
             int treasuryBefore = people.TreasuryTenthCopper;
+            int walletBefore = person.WalletTenthCopper;
 
             // Full needs, so nothing (R25's sleep included) overrides the Goal this test is forcing below.
             person.Hunger = 100.0;
@@ -1085,7 +1087,7 @@ namespace TheEmptying.Tests.EditMode.Modules
             person.Goal = PersonGoal.ForagingForStockpile;
             person.ForagingDeliveryZoneId = stockpileId;
 
-            // A Walk that's already "arrived" (TotalDistanceMeters 0), not an Idle one - see the comment in DeliveringMoreThanAStockpileCanHold_KeepsTheLeftoverCarried.
+            // A Walk that's already "arrived" (TotalDistanceMeters 0), not an Idle one - see the comment in DeliveringMoreThanAStockpileCanHold_DropsTheLeftoverAsALooseItem.
             long tick = simulation.Clock.CurrentTick;
             person.CurrentAction = new PersonAction { Kind = ActionKind.Walk, StartTick = tick, TotalDistanceMeters = 0, CurrentTickForProgress = tick };
 
@@ -1094,13 +1096,13 @@ namespace TheEmptying.Tests.EditMode.Modules
             (int amountInStockpile, _, _) = zones.GetStockpileItemInfo(stockpileId, "item.stick");
             Assert.AreEqual(5, amountInStockpile, "All 5 sticks should have fit and been accepted.");
             Assert.AreEqual(0, person.CarriedAmountOf("item.stick"), "Everything delivered should no longer be carried.");
-            Assert.AreEqual(10, treasuryBefore - people.TreasuryTenthCopper, "5 sticks at 0.2 copper each must cost exactly 1 whole copper (10 tenth-copper), no more and no less.");
-            Assert.AreEqual(10, person.WalletTenthCopper, "The paid amount must be credited to the person's own wallet.");
+            Assert.AreEqual(treasuryBefore, people.TreasuryTenthCopper, "Delivery is unpaid now - the treasury must be untouched.");
+            Assert.AreEqual(walletBefore, person.WalletTenthCopper, "Delivery is unpaid now - the wallet must be untouched.");
         }
 
-        /// <summary>R15: if the treasury can't pay for an item, it isn't accepted at all - a person already carrying unpaid goods keeps them and takes them home instead, rather than losing them or getting paid for nothing.</summary>
+        /// <summary>R27: delivery no longer depends on the treasury being able to afford it - goods are accepted purely based on stockpile room, even with an empty treasury.</summary>
         [Test]
-        public void WhenTheTreasuryCannotPay_GoodsAreNotAcceptedAndStayWithThePerson()
+        public void DeliveringGoods_SucceedsEvenWhenTheTreasuryIsEmpty()
         {
             using var core = new TempCoreContentCopy();
             IModule[] modules = ModuleCatalog.CreateModules();
@@ -1117,7 +1119,7 @@ namespace TheEmptying.Tests.EditMode.Modules
             double centerZ = map.WorldDepthMeters * 0.5;
             EntityId stockpileId = PlaceZone(zones, map, ZonesModule.StockpileTypeId, centerX + 20, centerZ, 8, 8);
 
-            people.SetTreasuryTenthCopper(1);
+            people.SetTreasuryTenthCopper(0);
 
             EntityId firstId = people.People.First().Key;
             people.TryGetPerson(firstId, out PersonState person);
@@ -1139,15 +1141,16 @@ namespace TheEmptying.Tests.EditMode.Modules
             long tick = simulation.Clock.CurrentTick;
             person.CurrentAction = new PersonAction { Kind = ActionKind.Idle, StartTick = tick, DurationTicks = 1, CurrentTickForProgress = tick };
 
-            simulation.Step();
+            for (int i = 0; i < 2000 && person.CarriedAmountOf("item.stick") > 0; i++)
+            {
+                simulation.Step();
+            }
 
             (int amountInStockpile, _, _) = zones.GetStockpileItemInfo(stockpileId, "item.stick");
-            Assert.AreEqual(0, amountInStockpile, "Nothing should have been accepted into the stockpile while the treasury can't pay for it.");
-            Assert.AreEqual(0, person.CarriedAmountOf("item.stick"), "Goods that couldn't be sold were taken home, not left carried in limbo.");
-            CollectionAssert.Contains(people.GetHomeStash(keepId).Keys, "item.stick", "Unpaid goods should be deposited at home instead.");
-            Assert.AreEqual(5, people.GetHomeStash(keepId)["item.stick"]);
-            Assert.AreEqual(1, people.TreasuryTenthCopper, "The treasury must not be touched for goods it couldn't afford.");
-            Assert.AreEqual(0, person.WalletTenthCopper, "Nobody is paid for goods the crown never accepted.");
+            Assert.AreEqual(5, amountInStockpile, "Goods must still be accepted into the stockpile - delivery no longer depends on the treasury.");
+            Assert.AreEqual(0, person.CarriedAmountOf("item.stick"));
+            Assert.AreEqual(0, people.TreasuryTenthCopper, "An empty treasury must stay untouched - delivery is unpaid now.");
+            Assert.AreEqual(0, person.WalletTenthCopper, "Delivery is unpaid now.");
         }
 
         /// <summary>R15: the crown treasury and every person's wallet survive a save and load round trip exactly.</summary>
@@ -1825,9 +1828,9 @@ namespace TheEmptying.Tests.EditMode.Modules
             Assert.IsFalse(resources.IsFound("item.stick"), "Nothing near a tree happened here - sticks must still be unfound.");
         }
 
-        /// <summary>R26: a homeless Commoner, with nothing more urgent to do and nowhere left to scout (everything's already found), only goes to gather more grubs for the stockpile once grub's Harvest toggle is on - but still delivers (and is paid for) whatever's already carried even while the toggle is off.</summary>
+        /// <summary>R27: a homeless Commoner, with nothing more urgent to do, only goes to gather for the stockpile once hired as a Forager - but still delivers whatever's already carried even without the job.</summary>
         [Test]
-        public void Commoner_OnlyForagesForTheStockpile_WhileTheItemsHarvestToggleIsOn_ButStillDeliversWhileItIsOff()
+        public void Commoner_OnlyForagesForTheStockpile_OnceHiredAsAForager()
         {
             using var core = new TempCoreContentCopy();
             IModule[] modules = ModuleCatalog.CreateModules();
@@ -1837,19 +1840,16 @@ namespace TheEmptying.Tests.EditMode.Modules
             var people = (PeopleModule)modules.First(m => m is PeopleModule);
             var zones = (ZonesModule)modules.First(m => m is ZonesModule);
             var resources = (ResourcesModule)modules.First(m => m is ResourcesModule);
+            var jobs = (JobsModule)modules.First(m => m is JobsModule);
 
-            // Nobody should scout in this test - it's about the Harvest toggle, not scouting.
+            // Nobody should scout or haul in this test - it's about the Forager job specifically.
             simulation.Settings.Set(PeopleModule.AdventureAmbitionChanceSettingId, 0.0);
+            jobs.SetWanted(JobKind.Scout, 0);
 
             FoundKingdom(map, buildings, people);
             PlaceZone(zones, map, ZonesModule.StockpileTypeId, map.WorldWidthMeters * 0.5 + 20, map.WorldDepthMeters * 0.5, 10, 10);
 
-            // Mark every real resource as already found (but left toggled off), so AnyUnfoundResourceWithinRange is false too.
-            resources.TryRecordFind("item.stick", "Setup", 0);
-            resources.TryRecordFind("item.rock", "Setup", 0);
-            resources.TryRecordFind("item.flint", "Setup", 0);
             resources.TryRecordFind("item.grub", "Setup", 0);
-            resources.TryRecordFind(ResourcesModule.WaterItemId, "Setup", 0);
 
             EntityId commonerId = people.People.First(r => !r.Value.HomeBuildingId.HasValue).Key;
             people.TryGetPerson(commonerId, out PersonState commoner);
@@ -1857,29 +1857,28 @@ namespace TheEmptying.Tests.EditMode.Modules
             commoner.Thirst = 100.0;
             commoner.Energy = 100.0;
             commoner.Comfort = 100.0;
+            commoner.DislikedSkillIds.Remove(PeopleModule.ForagingSkillId);
 
             for (int i = 0; i < 2000; i++)
             {
                 simulation.Step();
             }
 
-            Assert.AreNotEqual(PersonGoal.ForagingForStockpile, commoner.Goal, "With grub's Harvest toggle off, nobody should go gather more of it.");
+            Assert.AreNotEqual(PersonGoal.ForagingForStockpile, commoner.Goal, "Without the Forager job, nobody should go gather for the stockpile on their own.");
 
-            // Already carrying some, regardless of the toggle - delivering (and being paid for) it must still work.
+            // Already carrying some, regardless of employment - delivering it must still work.
             commoner.AddCarried("item.grub", 5);
             commoner.Goal = PersonGoal.None;
-            int walletBefore = commoner.WalletTenthCopper;
 
             for (int i = 0; i < 2000 && commoner.CarriedAmountOf("item.grub") > 0; i++)
             {
                 simulation.Step();
             }
 
-            Assert.AreEqual(0, commoner.CarriedAmountOf("item.grub"), "A carrier must still deliver what they're already holding, toggle or no toggle.");
-            Assert.Greater(commoner.WalletTenthCopper, walletBefore, "...and still be paid for it.");
+            Assert.AreEqual(0, commoner.CarriedAmountOf("item.grub"), "A carrier must still deliver what they're already holding, job or no job.");
 
-            // Now turn the toggle on - the same Commoner should go gather more on their own.
-            resources.SetHarvestOn("item.grub", true);
+            // Hire enough Foragers that this Commoner (who no longer dislikes foraging) gets the job too.
+            jobs.SetWanted(JobKind.Forager, 100);
             commoner.Goal = PersonGoal.None;
 
             for (int i = 0; i < 5000 && commoner.Goal != PersonGoal.ForagingForStockpile; i++)
@@ -1887,7 +1886,8 @@ namespace TheEmptying.Tests.EditMode.Modules
                 simulation.Step();
             }
 
-            Assert.AreEqual(PersonGoal.ForagingForStockpile, commoner.Goal, "With the toggle on, gathering more should be chosen as work.");
+            Assert.AreEqual(JobKind.Forager, jobs.GetJobOf(commonerId), "This Commoner should have been hired as a Forager.");
+            Assert.AreEqual(PersonGoal.ForagingForStockpile, commoner.Goal, "Once hired, gathering more should be chosen as work.");
         }
 
         /// <summary>R26: with nobody alive actually holding the adventure ambition (as if every real adventurer had been removed), exactly one non-Monarch person quietly stands in as an acting scout, so there's always at least one.</summary>

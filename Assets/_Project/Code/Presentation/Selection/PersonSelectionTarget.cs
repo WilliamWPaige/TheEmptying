@@ -1,6 +1,7 @@
 using System.Linq;
 using TheEmptying.Core.Content;
 using TheEmptying.Core.Timekeeping;
+using TheEmptying.Modules.Jobs;
 using TheEmptying.Modules.People;
 using UnityEngine;
 using UnityEngine.UIElements;
@@ -8,16 +9,18 @@ using EntityId = TheEmptying.Core.Entities.EntityId;
 
 namespace TheEmptying.Presentation.Selection
 {
-    /// <summary>R8: an info window selection for one person - name, role/sex/age, specialty (highlighted), attributes, then skills grouped.</summary>
+    /// <summary>R8: an info window selection for one person - name, role/sex/age, specialty (highlighted), attributes, then skills grouped. R27: also their crown job, if any.</summary>
     public sealed class PersonSelectionTarget : ISelectionTarget
     {
         private readonly PeopleModule _peopleModule;
+        private readonly JobsModule _jobsModule;
         private readonly ContentDatabase _content;
         private readonly EntityId _id;
 
-        public PersonSelectionTarget(PeopleModule peopleModule, ContentDatabase content, EntityId id)
+        public PersonSelectionTarget(PeopleModule peopleModule, JobsModule jobsModule, ContentDatabase content, EntityId id)
         {
             _peopleModule = peopleModule;
+            _jobsModule = jobsModule;
             _content = content;
             _id = id;
         }
@@ -50,6 +53,10 @@ namespace TheEmptying.Presentation.Selection
                 style = { color = Color.white, fontSize = 20, unityFontStyleAndWeight = FontStyle.Bold, marginBottom = 4 }
             });
             container.Add(new Label($"{person.Role} · {person.Sex} · {person.AgeYears} years")
+            {
+                style = { color = new Color(0.8f, 0.8f, 0.8f), marginBottom = 4 }
+            });
+            container.Add(new Label($"Job: {JobLabel()}")
             {
                 style = { color = new Color(0.8f, 0.8f, 0.8f), marginBottom = 10 }
             });
@@ -315,6 +322,12 @@ namespace TheEmptying.Presentation.Selection
             }
 
             return outer;
+        }
+
+        private string JobLabel()
+        {
+            JobKind? job = _jobsModule?.GetJobOf(_id);
+            return job.HasValue ? job.Value.ToString() : "None";
         }
 
         private string DisplayNameForItem(string itemContentId)

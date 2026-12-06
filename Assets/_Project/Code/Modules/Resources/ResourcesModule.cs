@@ -6,18 +6,18 @@ using TheEmptying.Core.Saves;
 namespace TheEmptying.Modules.Resources
 {
     /// <summary>
-    /// R26: the crown no longer buys everything a person could gather - each
-    /// sellable item starts unfound; once a scout (see PeopleModule) finds
-    /// it, the player may turn its Harvest toggle on, and only then do
-    /// people gather it to sell. This module is nothing but that ledger -
-    /// who found each item, when, and whether harvest is currently on - so
-    /// it depends on no other module.
+    /// R26: each sellable item starts unfound; once a scout (see
+    /// PeopleModule) finds it, it becomes available to work on. This module
+    /// is nothing but that ledger - who found each item and when - so it
+    /// depends on no other module. R27: the Harvest toggle this module used
+    /// to carry per item is retired; the Jobs module decides what Foragers
+    /// and Haulers actually work on now.
     /// </summary>
     public sealed class ResourcesModule : IModule, ISaveableModule
     {
         public const string ModuleId = "module.resources";
 
-        /// <summary>R26: water's placeholder item Id - never a real, carryable ItemContent (nobody carries water yet), so its Harvest toggle can never be switched on.</summary>
+        /// <summary>R26: water's placeholder item Id - never a real, carryable ItemContent (nobody carries water yet).</summary>
         public const string WaterItemId = "item.water";
 
         private readonly Dictionary<string, FoundResourceEntry> _found = new Dictionary<string, FoundResourceEntry>(StringComparer.Ordinal);
@@ -26,7 +26,9 @@ namespace TheEmptying.Modules.Resources
         public string Id => ModuleId;
         public int Version => 1;
         public IReadOnlyList<string> Dependencies { get; } = Array.Empty<string>();
-        public int SectionVersion => 1;
+
+        /// <summary>R27: bumped from 1 - the per-item Harvest toggle bool it used to write is now read-and-discarded for a version-1 save, never written again.</summary>
+        public int SectionVersion => 2;
 
         public void Initialize(ModuleContext context)
         {
@@ -52,9 +54,7 @@ namespace TheEmptying.Modules.Resources
 
         public bool TryGetFound(string itemId, out FoundResourceEntry entry) => _found.TryGetValue(itemId, out entry);
 
-        public bool IsHarvestOn(string itemId) => _found.TryGetValue(itemId, out FoundResourceEntry entry) && entry.HarvestOn;
-
-        /// <summary>Fired the moment an item is newly found (never for a later, repeat find of the same item) - the Presentation layer shows the popup from this.</summary>
+        /// <summary>Fired the moment an item is newly found (never for a later, repeat find of the same item) - the Presentation layer shows the popup from this, and JobsModule grows its Forager priority list from it.</summary>
         public event Action<string, string, long> Found;
 
         /// <summary>R26: records itemId as found, the first time only (later calls for the same item are a no-op). Returns whether this call was the first.</summary>
@@ -65,21 +65,10 @@ namespace TheEmptying.Modules.Resources
                 return false;
             }
 
-            _found[itemId] = new FoundResourceEntry { FinderName = finderName ?? string.Empty, FoundTick = tick, HarvestOn = false };
+            _found[itemId] = new FoundResourceEntry { FinderName = finderName ?? string.Empty, FoundTick = tick };
             _orderedItemIds.Add(itemId);
             Found?.Invoke(itemId, finderName ?? string.Empty, tick);
             return true;
-        }
-
-        /// <summary>R26: the player's Harvest toggle - a no-op for an item not yet found, and for water, whose toggle can never be switched on.</summary>
-        public void SetHarvestOn(string itemId, bool on)
-        {
-            if (itemId == WaterItemId || !_found.TryGetValue(itemId, out FoundResourceEntry entry))
-            {
-                return;
-            }
-
-            entry.HarvestOn = on;
         }
 
         public void Write(SaveWriter writer)
@@ -91,7 +80,6 @@ namespace TheEmptying.Modules.Resources
                 writer.WriteString(itemId);
                 writer.WriteString(entry.FinderName);
                 writer.WriteLong(entry.FoundTick);
-                writer.WriteBool(entry.HarvestOn);
             }
         }
 
@@ -106,9 +94,12 @@ namespace TheEmptying.Modules.Resources
                 string itemId = reader.ReadString();
                 string finderName = reader.ReadString();
                 long foundTick = reader.ReadLong();
-                bool harvestOn = reader.ReadBool();
+                if (savedVersion < 2)
+                {
+                    reader.ReadBool(); // R27: the old per-item Harvest toggle - read and discarded, never written again.
+                }
 
-                _found[itemId] = new FoundResourceEntry { FinderName = finderName, FoundTick = foundTick, HarvestOn = harvestOn };
+                _found[itemId] = new FoundResourceEntry { FinderName = finderName, FoundTick = foundTick };
                 _orderedItemIds.Add(itemId);
             }
         }

@@ -30,9 +30,8 @@ namespace TheEmptying.Tests.EditMode.EditorTools
         {
             // Every module ModuleCatalog.CreateModules() returns needs a manifest
             // entry for RuleTestSession.Build's real SimulationBuilder.Build call
-            // to succeed - Map and People (R7) are the ones it returns now. The
-            // same manifest also feeds EditorContext.Build below, so both calls
-            // agree.
+            // to succeed. The same manifest also feeds EditorContext.Build below,
+            // so both calls agree.
             source.WriteDataFile("map_manifest.json", @"{
                 ""type"": ""module_manifest"",
                 ""items"": [ { ""id"": ""module.map"", ""version"": 1, ""dependencies"": [], ""enabled"": true } ]
@@ -64,6 +63,10 @@ namespace TheEmptying.Tests.EditMode.EditorTools
             source.WriteDataFile("resources_manifest.json", @"{
                 ""type"": ""module_manifest"",
                 ""items"": [ { ""id"": ""module.resources"", ""version"": 1, ""dependencies"": [], ""enabled"": true } ]
+            }");
+            source.WriteDataFile("jobs_manifest.json", @"{
+                ""type"": ""module_manifest"",
+                ""items"": [ { ""id"": ""module.jobs"", ""version"": 1, ""dependencies"": [""module.people"", ""module.resources"", ""module.zones""], ""enabled"": true } ]
             }");
             source.WriteDataFile("events.json", @"{
                 ""type"": ""event_definition"",
@@ -110,7 +113,12 @@ namespace TheEmptying.Tests.EditMode.EditorTools
                     { ""id"": ""setting.people.keep_exit_interval_min_seconds"", ""label"": ""x"", ""valueType"": ""Number"", ""default"": 3, ""minimum"": 0.1, ""maximum"": 300, ""category"": ""People"", ""description"": ""x"" },
                     { ""id"": ""setting.people.keep_exit_interval_max_seconds"", ""label"": ""x"", ""valueType"": ""Number"", ""default"": 5, ""minimum"": 0.1, ""maximum"": 300, ""category"": ""People"", ""description"": ""x"" },
                     { ""id"": ""setting.people.crown_starting_treasury_copper"", ""label"": ""x"", ""valueType"": ""Integer"", ""default"": 5000, ""minimum"": 0, ""maximum"": 1000000, ""category"": ""People"", ""description"": ""x"" },
-                    { ""id"": ""setting.time.real_seconds_per_day"", ""label"": ""x"", ""valueType"": ""Number"", ""default"": 1800, ""minimum"": 60, ""maximum"": 7200, ""category"": ""Time"", ""description"": ""x"" }
+                    { ""id"": ""setting.time.real_seconds_per_day"", ""label"": ""x"", ""valueType"": ""Number"", ""default"": 1800, ""minimum"": 60, ""maximum"": 7200, ""category"": ""Time"", ""description"": ""x"" },
+                    { ""id"": ""setting.jobs.wage_copper_per_day"", ""label"": ""x"", ""valueType"": ""Number"", ""default"": 5, ""minimum"": 0, ""maximum"": 1000, ""category"": ""Jobs"", ""description"": ""x"" },
+                    { ""id"": ""setting.jobs.debt_game_over_copper"", ""label"": ""x"", ""valueType"": ""Number"", ""default"": 1000, ""minimum"": 1, ""maximum"": 1000000, ""category"": ""Jobs"", ""description"": ""x"" },
+                    { ""id"": ""setting.jobs.default_wanted_scout"", ""label"": ""x"", ""valueType"": ""Integer"", ""default"": 1, ""minimum"": 0, ""maximum"": 100, ""category"": ""Jobs"", ""description"": ""x"" },
+                    { ""id"": ""setting.jobs.default_wanted_forager"", ""label"": ""x"", ""valueType"": ""Integer"", ""default"": 0, ""minimum"": 0, ""maximum"": 100, ""category"": ""Jobs"", ""description"": ""x"" },
+                    { ""id"": ""setting.jobs.default_wanted_hauler"", ""label"": ""x"", ""valueType"": ""Integer"", ""default"": 0, ""minimum"": 0, ""maximum"": 100, ""category"": ""Jobs"", ""description"": ""x"" }
                 ]
             }");
         }

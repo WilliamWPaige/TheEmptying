@@ -38,5 +38,9 @@ namespace TheEmptying.Core.Content
         /// <summary>R22: how much of a stockpile spot this item's piles cover - Quarter, Half or Full.</summary>
         [JsonProperty("pileShape")]
         public PileShape PileShape { get; set; }
+
+        /// <summary>R27: true for an item anyone can gather bare-handed (grubs, sticks, rocks, flint) - the set the Forager crown job works from.</summary>
+        [JsonProperty("needsNoTools")]
+        public bool NeedsNoTools { get; set; }
     }
 }
