@@ -1707,7 +1707,13 @@ namespace TheEmptying.Tests.EditMode.Modules
 
             person.Energy = 10.0;
             person.Goal = PersonGoal.Sleeping;
-            RunOneDecisionCycle(simulation, people, commonerId);
+
+            // R27a: a Commoner spawns right next to the keep door, which a ground sleeper may no longer use - so this may take an extra Walk leg before actually lying down, not necessarily the very first decision.
+            for (int i = 0; i < 2000 && person.CurrentAction.Kind != ActionKind.Sleeping; i++)
+            {
+                simulation.Step();
+            }
+
             Assert.AreEqual(ActionKind.Sleeping, person.CurrentAction.Kind, "Sanity check: should actually be sleeping now.");
 
             person.Thirst = 5.0; // below the soft drink threshold, but not zero
@@ -2067,6 +2073,229 @@ namespace TheEmptying.Tests.EditMode.Modules
             }
 
             for (int i = 0; i < 2000; i++)
+            {
+                simulation.Step();
+                loaded.Step();
+            }
+
+            Assert.AreEqual(simulation.ComputeStateHash(), loaded.ComputeStateHash());
+        }
+
+        /// <summary>R27a: a homeless person's ground sleep cell keeps clear of the stockpile buffer (not just the stockpile itself) and of the keep's own door - the two gaps a sleeper could otherwise camp in for hours, blocking a delivery's stand cell or the keep's own doorway.</summary>
+        [Test]
+        public void HomelessSleeper_NeverPicksACellNearAStockpile_OrNextToABuildingDoor()
+        {
+            using var core = new TempCoreContentCopy();
+            IModule[] modules = ModuleCatalog.CreateModules();
+            (Simulation simulation, StartupReport _) = SimulationBuilder.Build(1, new[] { core.FolderPath }, modules, contentAssets: TempCoreContentCopy.LoadRealContentAssets());
+            var map = (MapModule)modules.First(m => m is MapModule);
+            var buildings = (BuildingsModule)modules.First(m => m is BuildingsModule);
+            var zones = (ZonesModule)modules.First(m => m is ZonesModule);
+            var people = (PeopleModule)modules.First(m => m is PeopleModule);
+
+            double centerX = map.WorldWidthMeters * 0.5;
+            double centerZ = map.WorldDepthMeters * 0.5;
+            EntityId keepId = buildings.PlaceBuilding(BuildingsModule.KeepContentId, centerX, centerZ, 12, 12);
+            Assert.IsTrue(buildings.TryGetBuilding(keepId, out BuildingState keep));
+
+            EntityId stockpileId = PlaceZone(zones, map, ZonesModule.StockpileTypeId, centerX + 10, centerZ, 4, 4);
+            Assert.IsTrue(zones.TryGetZone(stockpileId, out ZoneState stockpile));
+
+            people.SpawnFoundersInside(keepId);
+
+            EntityId commonerId = people.People.First(r => !r.Value.HomeBuildingId.HasValue).Key;
+            people.TryGetPerson(commonerId, out PersonState person);
+
+            person.Energy = 10.0;
+            RunOneDecisionCycle(simulation, people, commonerId);
+
+            CellCoord targetCell = person.CurrentAction.Kind == ActionKind.Sleeping
+                ? map.WorldToCell(person.WorldX, person.WorldZ)
+                : person.CurrentAction.TargetCell;
+
+            int bufferCells = (int)simulation.Settings.Get(PeopleModule.GroundSleepStockpileBufferCellsSettingId);
+            foreach (CellCoord stockpileCell in stockpile.Cells)
+            {
+                int chebyshev = Math.Max(Math.Abs(targetCell.X - stockpileCell.X), Math.Abs(targetCell.Z - stockpileCell.Z));
+                Assert.Greater(chebyshev, bufferCells, "The chosen ground sleep cell must keep clear of the stockpile buffer.");
+            }
+
+            int doorChebyshev = Math.Max(Math.Abs(targetCell.X - keep.DoorCell.X), Math.Abs(targetCell.Z - keep.DoorCell.Z));
+            Assert.Greater(doorChebyshev, 1, "The chosen ground sleep cell must not be on or next to a building's door.");
+        }
+
+        /// <summary>R27a: the exact reported bug, forced directly - a hauler's only free loose item sits on a cell another person already occupies and never leaves. Before this fix, StartWalk failed instantly every tick with "someone - or something - is already there," freezing the hauler in place forever; now they wait for a spot to free up (R13b) instead of spinning on the same failed walk every tick, so the "List stuck people" cheat never flags them even though the item stays permanently out of reach.</summary>
+        [Test]
+        public void HaulerPermanentlyBlockedOnTheLooseItemCell_NeverEndsUpStuck()
+        {
+            using var core = new TempCoreContentCopy();
+            IModule[] modules = ModuleCatalog.CreateModules();
+            (Simulation simulation, StartupReport _) = SimulationBuilder.Build(1, new[] { core.FolderPath }, modules, contentAssets: TempCoreContentCopy.LoadRealContentAssets());
+            var map = (MapModule)modules.First(m => m is MapModule);
+            var buildings = (BuildingsModule)modules.First(m => m is BuildingsModule);
+            var looseItems = (LooseItemsModule)modules.First(m => m is LooseItemsModule);
+            var people = (PeopleModule)modules.First(m => m is PeopleModule);
+
+            FoundKingdom(map, buildings, people);
+
+            double centerX = map.WorldWidthMeters * 0.5;
+            double centerZ = map.WorldDepthMeters * 0.5;
+            CellCoord nearCell = map.WorldToCell(centerX + 10, centerZ);
+            EntityId looseItemId = looseItems.DropItem("item.grub", 3, nearCell);
+            Assert.IsTrue(looseItems.TryGetItem(looseItemId, out LooseItemState looseItem));
+
+            List<EntityId> ids = people.People.Select(r => r.Key).ToList();
+            EntityId haulerId = ids[0];
+            EntityId blockerId = ids[1];
+            people.TryGetPerson(haulerId, out PersonState hauler);
+            people.TryGetPerson(blockerId, out PersonState blocker);
+
+            double cellSize = map.CellSizeMeters;
+            long tick = simulation.Clock.CurrentTick;
+
+            // The blocker plants themselves exactly on the loose item's cell and never moves.
+            blocker.WorldX = (looseItem.Cell.X + 0.5) * cellSize;
+            blocker.WorldZ = (looseItem.Cell.Z + 0.5) * cellSize;
+            blocker.ReservedCell = looseItem.Cell;
+            blocker.CurrentAction = new PersonAction { Kind = ActionKind.Idle, StartTick = tick, DurationTicks = 100000, CurrentTickForProgress = tick };
+
+            hauler.Goal = PersonGoal.HaulingLooseItem;
+            hauler.HaulingLooseItemId = looseItemId;
+            hauler.CurrentAction = new PersonAction { Kind = ActionKind.Idle, StartTick = tick, DurationTicks = 0, CurrentTickForProgress = tick };
+
+            using var stream = new MemoryStream();
+            GameSave.Save(simulation, new SaveHeaderInfo { KingdomName = "K", Population = 9 }, stream);
+            stream.Position = 0;
+
+            IModule[] loadedModules = ModuleCatalog.CreateModules();
+            (Simulation loaded, LoadReport _) = GameSave.Load(stream, new[] { core.FolderPath }, loadedModules, contentAssets: TempCoreContentCopy.LoadRealContentAssets());
+            var peopleAfter = (PeopleModule)loadedModules.First(m => m is PeopleModule);
+            Assert.IsTrue(peopleAfter.TryGetPerson(haulerId, out PersonState loadedHauler));
+
+            for (int i = 0; i < 2000; i++)
+            {
+                loaded.Step();
+                Assert.AreEqual("Nobody is stuck.", peopleAfter.ListStuckPeopleReport(), $"The hauler must never be left standing still on the blocked walk at tick {i}.");
+            }
+        }
+
+        /// <summary>R27a: the general safety net, tested directly - a Walk already recorded as having made no progress for the full stuck threshold drops itself on the very next tick, rather than ever being left standing still indefinitely (whatever the original cause).</summary>
+        [Test]
+        public void WalkMakingNoProgressPastTheStuckThreshold_DropsItselfOnTheNextTick()
+        {
+            using var core = new TempCoreContentCopy();
+            IModule[] modules = ModuleCatalog.CreateModules();
+            (Simulation simulation, StartupReport _) = SimulationBuilder.Build(1, new[] { core.FolderPath }, modules, contentAssets: TempCoreContentCopy.LoadRealContentAssets());
+            var buildings = (BuildingsModule)modules.First(m => m is BuildingsModule);
+            var map = (MapModule)modules.First(m => m is MapModule);
+            var people = (PeopleModule)modules.First(m => m is PeopleModule);
+
+            FoundKingdom(map, buildings, people);
+
+            EntityId personId = people.People.First().Key;
+            people.TryGetPerson(personId, out PersonState person);
+
+            double stuckSeconds = simulation.Settings.Get(PeopleModule.WalkStuckSecondsSettingId);
+            double realSecondsPerDay = simulation.Settings.Get("setting.time.real_seconds_per_day");
+            long ticksPerSecondAt1x = (long)Math.Round(CalendarConstants.TicksPerDay / realSecondsPerDay);
+            long thresholdTicks = Math.Max(1, (long)Math.Round(stuckSeconds * ticksPerSecondAt1x));
+
+            long tick = simulation.Clock.CurrentTick;
+            person.Goal = PersonGoal.None;
+            person.CurrentAction = new PersonAction
+            {
+                Kind = ActionKind.Walk,
+                Thought = "Someone - or something - is already there.",
+                StartTick = tick - thresholdTicks,
+                TotalDistanceMeters = 0,
+                CurrentTickForProgress = tick
+            };
+
+            // Already recorded as stuck in place since before the threshold - the next tick should cross it.
+            person.WalkStuckSinceTick = tick - thresholdTicks;
+            person.WalkStuckAtWorldX = person.WorldX;
+            person.WalkStuckAtWorldZ = person.WorldZ;
+
+            simulation.Step();
+
+            Assert.AreNotEqual(ActionKind.Walk, person.CurrentAction.Kind, "A walk making no progress for longer than the stuck threshold must drop itself rather than keep standing still.");
+        }
+
+        /// <summary>R27a: an integration-level check of the whole fix - a long run with several people, several small stockpiles, and real night sleeping (ground and, for founders, at home) ends with the "List stuck people" cheat reporting nobody, the same cheat William uses by hand.</summary>
+        [Test]
+        public void LongRunWithManyPeopleAndStockpilesAndNightSleeping_EndsWithNobodyStuck()
+        {
+            using var core = new TempCoreContentCopy();
+            IModule[] modules = ModuleCatalog.CreateModules();
+            (Simulation simulation, StartupReport _) = SimulationBuilder.Build(1, new[] { core.FolderPath }, modules, contentAssets: TempCoreContentCopy.LoadRealContentAssets());
+            var map = (MapModule)modules.First(m => m is MapModule);
+            var buildings = (BuildingsModule)modules.First(m => m is BuildingsModule);
+            var zones = (ZonesModule)modules.First(m => m is ZonesModule);
+            var people = (PeopleModule)modules.First(m => m is PeopleModule);
+
+            double centerX = map.WorldWidthMeters * 0.5;
+            double centerZ = map.WorldDepthMeters * 0.5;
+            FoundKingdom(map, buildings, people);
+
+            foreach ((double offsetX, double offsetZ) in new[] { (15.0, 0.0), (-15.0, 0.0), (0.0, 15.0), (0.0, -15.0) })
+            {
+                PlaceZone(zones, map, ZonesModule.StockpileTypeId, centerX + offsetX, centerZ + offsetZ, 2, 4);
+            }
+
+            RunUntilEveryoneHasLeftTheKeep(simulation, people);
+
+            for (int tick = 0; tick < 30000; tick++)
+            {
+                simulation.Step();
+            }
+
+            Assert.AreEqual("Nobody is stuck.", people.ListStuckPeopleReport());
+        }
+
+        /// <summary>R27a: a person saved and loaded while partway (not yet past the threshold) into being recorded as stuck on a Walk comes back exactly as they were, and continuing afterward still matches continuing the original, unbroken - the stuck-walk safety net must drop at the same tick either way.</summary>
+        [Test]
+        public void SaveAndLoad_MidWalkStuckTracking_SurvivesTheRoundTripAndKeepsMatchingAfterward()
+        {
+            using var core = new TempCoreContentCopy();
+            (Simulation simulation, MapModule map, BuildingsModule buildings, PeopleModule people) = BuildNewGame(core);
+            FoundKingdom(map, buildings, people);
+
+            EntityId personId = people.People.First().Key;
+            people.TryGetPerson(personId, out PersonState person);
+
+            long tick = simulation.Clock.CurrentTick;
+            CellCoord here = map.WorldToCell(person.WorldX, person.WorldZ);
+
+            person.Goal = PersonGoal.None;
+            person.CurrentAction = new PersonAction
+            {
+                Kind = ActionKind.Walk,
+                Thought = "Someone - or something - is already there.",
+                StartTick = tick,
+                TargetCell = here,
+                TotalDistanceMeters = 0,
+                CurrentTickForProgress = tick
+            };
+
+            // Partway into being stuck - well short of the threshold, so the round trip itself must not be what resolves it.
+            person.WalkStuckSinceTick = tick - 3;
+            person.WalkStuckAtWorldX = person.WorldX;
+            person.WalkStuckAtWorldZ = person.WorldZ;
+
+            using var stream = new MemoryStream();
+            GameSave.Save(simulation, new SaveHeaderInfo { KingdomName = "K", Population = 9 }, stream);
+            stream.Position = 0;
+
+            IModule[] loadedModules = ModuleCatalog.CreateModules();
+            (Simulation loaded, LoadReport _) = GameSave.Load(stream, new[] { core.FolderPath }, loadedModules, contentAssets: TempCoreContentCopy.LoadRealContentAssets());
+            var peopleAfter = (PeopleModule)loadedModules.First(m => m is PeopleModule);
+
+            Assert.IsTrue(peopleAfter.TryGetPerson(personId, out PersonState loadedPerson));
+            Assert.AreEqual(person.WalkStuckSinceTick, loadedPerson.WalkStuckSinceTick, "WalkStuckSinceTick must survive the round trip exactly, or an interrupted run would drop the stuck walk at a different tick than an unbroken one.");
+            Assert.AreEqual(person.WalkStuckAtWorldX, loadedPerson.WalkStuckAtWorldX);
+            Assert.AreEqual(person.WalkStuckAtWorldZ, loadedPerson.WalkStuckAtWorldZ);
+
+            for (int i = 0; i < 500; i++)
             {
                 simulation.Step();
                 loaded.Step();

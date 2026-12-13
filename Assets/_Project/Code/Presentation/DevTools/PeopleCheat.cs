@@ -27,6 +27,12 @@ namespace TheEmptying.Presentation.DevTools
             people.AddButton("Make everyone thirsty", _peopleModule.MakeEveryoneThirsty);
             people.AddButton("Make everyone tired", _peopleModule.MakeEveryoneTired);
             people.AddButton("Set everyone's comfort to 20", _peopleModule.MakeEveryoneLowComfort);
+            people.AddButton("List stuck people", ListStuckPeople);
+        }
+
+        private void ListStuckPeople()
+        {
+            Debug.Log($"[People] Stuck people:\n{_peopleModule.ListStuckPeopleReport()}");
         }
 
         private void SpawnAtCamera()

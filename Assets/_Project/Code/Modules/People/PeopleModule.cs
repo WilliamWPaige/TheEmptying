@@ -280,6 +280,15 @@ namespace TheEmptying.Modules.People
         /// <summary>R26: how many degrees a scout's search sweeps forward, at its current loop radius, between one walk leg and the next (TEMPORARY placeholder).</summary>
         public const string ScoutLoopAngleStepDegreesSettingId = "setting.people.scout_loop_angle_step_degrees";
 
+        /// <summary>R27a: a walk covering no distance at all for this many real seconds is dropped - the person waits for a spot to free up and re-decides instead of standing still forever (TEMPORARY placeholder).</summary>
+        public const string WalkStuckSecondsSettingId = "setting.people.walk_stuck_seconds";
+
+        /// <summary>R27a: a homeless person never sleeps within this many cells of any stockpile, on top of never sleeping inside one (TEMPORARY placeholder).</summary>
+        public const string GroundSleepStockpileBufferCellsSettingId = "setting.people.ground_sleep_stockpile_buffer_cells";
+
+        /// <summary>R27a: the "List stuck people" cheat flags anyone whose walk has covered no distance for this many real seconds (TEMPORARY placeholder).</summary>
+        public const string StuckCheatSecondsSettingId = "setting.people.stuck_cheat_seconds";
+
         /// <summary>R13: the one resource kind hunger and foraging dig from, for now - not a setting, the design names grubs and grub mounds specifically.</summary>
         private const string GrubMoundResourceId = "resource.grub_mound";
 
@@ -338,6 +347,7 @@ namespace TheEmptying.Modules.People
         /// <summary>R26: how many chunk-rings outward of a scout's own position to check for a not-yet-found resource within ScoutFoundRadiusMetersSettingId - always small, since that radius is itself small next to a chunk.</summary>
         private const int ScoutFoundSearchChunkRadius = 1;
 
+
         private readonly MapModule _mapModule;
         private readonly BuildingsModule _buildingsModule;
         private readonly ZonesModule _zonesModule;
@@ -381,7 +391,7 @@ namespace TheEmptying.Modules.People
         public string Id => ModuleId;
         public int Version => 1;
         public IReadOnlyList<string> Dependencies { get; } = new[] { MapModule.ModuleId, BuildingsModule.ModuleId, ZonesModule.ModuleId, PondsModule.ModuleId, LooseItemsModule.ModuleId, ResourcesModule.ModuleId };
-        public int SectionVersion => 12;
+        public int SectionVersion => 13;
 
         /// <summary>Every current person's Id and state, in ascending entity index order.</summary>
         public IEnumerable<KeyValuePair<EntityId, PersonState>> People => _people.Rows();
@@ -528,6 +538,52 @@ namespace TheEmptying.Modules.People
             {
                 row.Value.Comfort = meter;
             }
+        }
+
+        /// <summary>R27a debug: lists everyone whose walk has covered no distance for at least setting.people.stuck_cheat_seconds real seconds, with who or what blocks their target cell - lets the hand-tester confirm nobody is wedged, and watch for a regression of this bug class. Reuses the same WalkStuckSinceTick tracking the in-sim safety net (ProcessPersonAction) watches at its own, shorter, threshold - so in a healthy game this almost always reports nobody, since that safety net already drops a walk long before this cheat's threshold.</summary>
+        public string ListStuckPeopleReport()
+        {
+            long tick = _context.CurrentTick;
+            long thresholdTicks = RealSecondsToTicksAt1x(_settings.Get(StuckCheatSecondsSettingId));
+
+            var lines = new List<string>();
+            foreach (KeyValuePair<EntityId, PersonState> row in _people.Rows())
+            {
+                PersonState person = row.Value;
+                if (!person.WalkStuckSinceTick.HasValue || tick - person.WalkStuckSinceTick.Value < thresholdTicks
+                    || person.CurrentAction.Kind != ActionKind.Walk)
+                {
+                    continue;
+                }
+
+                PersonAction action = person.CurrentAction;
+                CellCoord targetCell = action.TargetCell;
+                string blocker = DescribeWhatBlocksCell(targetCell, row.Key);
+                lines.Add($"{person.Name}: {action.Kind}, \"{action.Thought}\", target {targetCell}, blocked by {blocker}.");
+            }
+
+            return lines.Count == 0 ? "Nobody is stuck." : string.Join("\n", lines);
+        }
+
+        /// <summary>R27a debug: who or what currently occupies cell, for ListStuckPeopleReport - another person's name, "a building", "the terrain", or a note that it's actually free (a slow-progress case unrelated to occupancy, e.g. a misconfigured walk speed).</summary>
+        private string DescribeWhatBlocksCell(CellCoord cell, EntityId selfId)
+        {
+            if (_reservedCells.TryGetValue(cell, out EntityId owner) && owner != selfId)
+            {
+                return _people.TryGet(owner, out PersonState blocker) ? blocker.Name : $"person {owner}";
+            }
+
+            if (_buildingsModule.IsCellBlocked(cell))
+            {
+                return "a building";
+            }
+
+            if (!_mapModule.IsCellFree(cell))
+            {
+                return "the terrain";
+            }
+
+            return "nothing - it's actually free";
         }
 
         /// <summary>R27: who currently holds the Scout/Hauler/Forager job - set by ModuleCatalog once JobsModule exists, so this module never references Jobs by name. Null (the default, used by isolated tests that build PeopleModule without Jobs) falls back to the old R26 ambition/stand-in rule for Scout, and to "nobody" for Hauler/Forager.</summary>
@@ -1097,6 +1153,14 @@ namespace TheEmptying.Modules.People
             return walkSpeedMps * secondsPerTickAt1x;
         }
 
+        /// <summary>R27a: converts a "real seconds at 1x" placeholder (the same convention as every other wait duration in this module) into a tick count, for the stuck-walk watchdog and the "List stuck people" cheat.</summary>
+        private long RealSecondsToTicksAt1x(double seconds)
+        {
+            double realSecondsPerDay = _settings.Get(RealSecondsPerDaySettingId);
+            double ticksPerSecondAt1x = realSecondsPerDay > 0 ? CalendarConstants.TicksPerDay / realSecondsPerDay : 0;
+            return Math.Max(1, (long)Math.Round(seconds * ticksPerSecondAt1x));
+        }
+
         private void UpdateActions(long tick)
         {
             double metersPerTick = ComputeMetersPerTick();
@@ -1196,6 +1260,8 @@ namespace TheEmptying.Modules.People
 
             if (action.Kind == ActionKind.SleepingInside)
             {
+                // R27a: SleepingInside returns before the Walk-stuck watchdog below ever runs, so clear it directly here - otherwise a tracker left over from an earlier Walk would sit untouched (and stale) for as long as this person sleeps, surfacing as a false positive in ListStuckPeopleReport.
+                person.WalkStuckSinceTick = null;
                 ProcessSleepingInside(id, person, action, tick);
                 return;
             }
@@ -1228,6 +1294,31 @@ namespace TheEmptying.Modules.People
             if (action.Kind == ActionKind.Walk)
             {
                 AdvanceWalk(person, action, metersPerTick, cellSizeMeters);
+            }
+
+            // R27a: a general safety net under every other walk fix - whatever the cause, a Walk covering no distance at all (not even a single tick's worth) for too long drops itself and re-decides, rather than ever standing still forever. WalkStuckSinceTick (and the position recorded alongside it) only advance while a Walk makes zero progress; any real movement, or leaving Walk entirely, resets it.
+            if (action.Kind == ActionKind.Walk)
+            {
+                if (!person.WalkStuckSinceTick.HasValue || person.WorldX != person.WalkStuckAtWorldX || person.WorldZ != person.WalkStuckAtWorldZ)
+                {
+                    person.WalkStuckSinceTick = tick;
+                    person.WalkStuckAtWorldX = person.WorldX;
+                    person.WalkStuckAtWorldZ = person.WorldZ;
+                }
+                else if (tick - person.WalkStuckSinceTick.Value >= RealSecondsToTicksAt1x(_settings.Get(WalkStuckSecondsSettingId)))
+                {
+                    person.WalkStuckSinceTick = null;
+                    long stuckDuration = tick - action.StartTick;
+                    PushHistory(person, new PersonActionHistoryEntry(action.Kind, action.Thought, action.StartTick, stuckDuration));
+                    GrantExperienceIfApplicable(person, action, stuckDuration, tick);
+                    LogDecision(person, "walk made no progress for too long - giving up and waiting for a spot to free up.");
+                    StartWaitingForSpot(id, person, tick);
+                    return;
+                }
+            }
+            else if (person.WalkStuckSinceTick.HasValue)
+            {
+                person.WalkStuckSinceTick = null;
             }
 
             // R26: while scouting, checked only on a tick that actually enters a new cell (not every single tick mid-cell, which would mean a chunk scan this expensive on every one of thousands of ticks) - so coming close to something mid-leg still finds it right away, cell by cell.
@@ -2995,7 +3086,8 @@ namespace TheEmptying.Modules.People
             }
 
             if (person.HomeBuildingId.HasValue && HomeStashGrubCount(person) > 0 &&
-                _buildingsModule.TryGetBuilding(person.HomeBuildingId.Value, out BuildingState homeBuilding))
+                _buildingsModule.TryGetBuilding(person.HomeBuildingId.Value, out BuildingState homeBuilding) &&
+                IsCellFreeForPerson(homeBuilding.DoorCell, selfId))
             {
                 double homeWorldX = (homeBuilding.DoorCell.X + 0.5) * cellSize;
                 double homeWorldZ = (homeBuilding.DoorCell.Z + 0.5) * cellSize;
@@ -3322,7 +3414,7 @@ namespace TheEmptying.Modules.People
             return false;
         }
 
-        /// <summary>R25: free to stand on, not inside a stockpile, and within the ground-sleep radius of the keep.</summary>
+        /// <summary>R25/R27a: free to stand on, not inside or within the stockpile buffer of any stockpile, not on or next to any building's door, and within the ground-sleep radius of the keep. The stockpile buffer and door exclusion keep a sleeper, who can hold a ground cell for hours, from ever planting themselves on a cell a carrier must stand on or pass through a doorway to reach.</summary>
         private bool IsValidGroundSleepCell(CellCoord cell)
         {
             if (!TryGetKeepDoorCell(out CellCoord keepDoor))
@@ -3330,13 +3422,50 @@ namespace TheEmptying.Modules.People
                 return false;
             }
 
-            if (IsInsideAnyStockpile(cell))
+            int stockpileBufferCells = Math.Max(0, (int)_settings.Get(GroundSleepStockpileBufferCellsSettingId));
+            if (IsInsideAnyStockpile(cell) || IsNearAnyStockpile(cell, stockpileBufferCells))
+            {
+                return false;
+            }
+
+            if (IsNearAnyBuildingDoor(cell))
             {
                 return false;
             }
 
             double radiusMeters = _settings.Get(GroundSleepRadiusMetersSettingId);
             return DistanceSquaredBetweenCells(cell, keepDoor) <= radiusMeters * radiusMeters;
+        }
+
+        /// <summary>R27a: true if cell is within bufferCells (Chebyshev distance) of any cell belonging to any stockpile - a cheap superset of IsInsideAnyStockpile at bufferCells 0.</summary>
+        private bool IsNearAnyStockpile(CellCoord cell, int bufferCells)
+        {
+            foreach (KeyValuePair<EntityId, ZoneState> row in _zonesModule.Stockpiles)
+            {
+                foreach (CellCoord stockpileCell in row.Value.Cells)
+                {
+                    if (Math.Max(Math.Abs(cell.X - stockpileCell.X), Math.Abs(cell.Z - stockpileCell.Z)) <= bufferCells)
+                    {
+                        return true;
+                    }
+                }
+            }
+
+            return false;
+        }
+
+        /// <summary>R27a: true if cell is a building's door cell, or immediately adjacent to one - a ground sleeper may never plant themselves there, since it's the one cell that building's occupants must stand on to come and go.</summary>
+        private bool IsNearAnyBuildingDoor(CellCoord cell)
+        {
+            foreach (KeyValuePair<EntityId, BuildingState> row in _buildingsModule.Buildings)
+            {
+                if (Math.Max(Math.Abs(cell.X - row.Value.DoorCell.X), Math.Abs(cell.Z - row.Value.DoorCell.Z)) <= 1)
+                {
+                    return true;
+                }
+            }
+
+            return false;
         }
 
         /// <summary>R25: the nearest free, non-stockpile cell within the ground-sleep radius of the keep - an expanding ring search centered on the keep's door, same style as FindFreeCells.</summary>
@@ -3894,8 +4023,9 @@ namespace TheEmptying.Modules.People
 
             if (!IsCellFreeForPerson(targetCell, id))
             {
-                LogDecision(person, $"walk to {targetCell} failed - someone or something is already there.");
-                BeginFailedWalk(person, "Someone - or something - is already there.", tick);
+                // R27a: never blindly re-plan to "any nearby free cell" here - a generic ring search has no idea a target's own search already enforced a goal-specific limit (a mound's max concurrent workers, say), and could easily plant a second person right back next to the same resource. Instead, wait a short while (R13b) and let the goal's own search run again from scratch, which naturally finds another free spot, then the next nearest place, then a short wander, all while respecting whatever limits that search already enforces.
+                LogDecision(person, $"walk to {targetCell} failed - someone or something is already there; waiting for a spot to free up.");
+                StartWaitingForSpot(id, person, tick);
                 return;
             }
 
@@ -4038,6 +4168,14 @@ namespace TheEmptying.Modules.People
                 writer.WriteStringList(state.LikedSkillIds);
                 writer.WriteStringList(state.DislikedSkillIds);
                 WriteStringDoubleMap(writer, state.SkillExperienceHours);
+
+                writer.WriteBool(state.WalkStuckSinceTick.HasValue);
+                if (state.WalkStuckSinceTick.HasValue)
+                {
+                    writer.WriteLong(state.WalkStuckSinceTick.Value);
+                    writer.WriteDouble(state.WalkStuckAtWorldX);
+                    writer.WriteDouble(state.WalkStuckAtWorldZ);
+                }
             }
 
             writer.WriteInt(_homeStashesByBuilding.Count);
@@ -4152,6 +4290,13 @@ namespace TheEmptying.Modules.People
                 foreach (KeyValuePair<string, double> kvp in ReadStringDoubleMap(reader))
                 {
                     state.SkillExperienceHours[kvp.Key] = kvp.Value;
+                }
+
+                if (savedVersion >= 13 && reader.ReadBool())
+                {
+                    state.WalkStuckSinceTick = reader.ReadLong();
+                    state.WalkStuckAtWorldX = reader.ReadDouble();
+                    state.WalkStuckAtWorldZ = reader.ReadDouble();
                 }
 
                 _people.Add(id, state);

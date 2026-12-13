@@ -169,6 +169,15 @@ namespace TheEmptying.Modules.People
         /// <summary>R13: hours of work accumulated toward each skill's next level; reset to 0 (carrying over the remainder) whenever that skill levels up.</summary>
         public Dictionary<string, double> SkillExperienceHours { get; } = new Dictionary<string, double>();
 
+        /// <summary>R27a: the tick WalkStuckAtWorldX/Z was last recorded - reset forward (to now, at the current position) every tick a Walk actually covers any distance, so it only grows while a Walk makes zero progress. Null whenever the current action isn't a Walk. Drives both the stuck-walk safety net (ProcessPersonAction) and the "List stuck people" cheat.</summary>
+        public long? WalkStuckSinceTick { get; set; }
+
+        /// <summary>R27a: the world position recorded at WalkStuckSinceTick, compared against every later tick to tell whether a Walk has moved at all since.</summary>
+        public double WalkStuckAtWorldX { get; set; }
+
+        /// <summary>R27a: see WalkStuckAtWorldX.</summary>
+        public double WalkStuckAtWorldZ { get; set; }
+
         public PersonState(
             string unitContentId,
             double worldX,
