@@ -842,6 +842,16 @@
             "description": "TEMPORARY placeholder (R26). The chance, rolled once per person (never the Monarch) at creation, of having the adventure ambition - scouting for unfound resources when not busy with their own needs."
         },
         {
+            "id": "setting.people.construction_interest_chance",
+            "label": "Construction interest chance",
+            "valueType": "Number",
+            "default": 0.25,
+            "minimum": 0,
+            "maximum": 1,
+            "category": "People",
+            "description": "TEMPORARY placeholder (R28). The chance, rolled once per person at creation, of having an interest in construction - needed to qualify for the Builder crown job."
+        },
+        {
             "id": "setting.people.scout_range_meters",
             "label": "Scout range",
             "valueType": "Number",

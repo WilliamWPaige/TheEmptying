@@ -76,6 +76,9 @@ namespace TheEmptying.Modules.People
         /// <summary>R26: rolled once at creation (or, for an old save, on load) from the world seed - never for the Monarch - true if this person has the adventure ambition and scouts for yet-unfound resources when not busy with their own needs.</summary>
         public bool AdventureAmbition { get; set; }
 
+        /// <summary>R28: rolled once at creation (or, for an old save, on load) from the world seed - never for the Monarch - true if this person has the construction interest, needed to qualify for the Builder job.</summary>
+        public bool ConstructionInterest { get; set; }
+
         /// <summary>R26: Scouting only - how far out (in meters) this person's widening-loop search currently is; 0 means the loop hasn't started yet.</summary>
         public double ScoutLoopRadiusMeters { get; set; }
 
@@ -159,6 +162,12 @@ namespace TheEmptying.Modules.People
 
         /// <summary>R24: the stockpile a Move order's hauler is currently walking to/taking from, while HaulingStockpileMove; null otherwise. The item being taken and its delivery target are ForagingItemId/ForagingDeliveryZoneId, preset before the walk so the handoff to ForagingForStockpile goes straight to the order's target.</summary>
         public EntityId? MoveOrderSourceZoneId { get; set; }
+
+        /// <summary>R28: the construction site this person is currently assigned to build (Building) or deliver to (HaulingToConstructionSite); null otherwise.</summary>
+        public EntityId? ConstructionSiteId { get; set; }
+
+        /// <summary>R28: while HaulingToConstructionSite, the stockpile this person is currently walking to/taking locked stock from; null once picked up (ForagingItemId still names the item, same reuse as MoveOrderSourceZoneId's sibling fields).</summary>
+        public EntityId? ConstructionSourceZoneId { get; set; }
 
         /// <summary>R13: skills this person likes doing - rolled once at creation from the world seed. Never overlaps DislikedSkillIds.</summary>
         public List<string> LikedSkillIds { get; } = new List<string>();

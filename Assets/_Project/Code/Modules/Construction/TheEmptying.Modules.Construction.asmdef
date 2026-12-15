@@ -1,0 +1,22 @@
+{
+    "name": "TheEmptying.Modules.Construction",
+    "rootNamespace": "TheEmptying.Modules.Construction",
+    "references": [
+        "TheEmptying.Core",
+        "TheEmptying.Modules.People",
+        "TheEmptying.Modules.Buildings",
+        "TheEmptying.Modules.Zones",
+        "TheEmptying.Modules.LooseItems",
+        "TheEmptying.Modules.Resources",
+        "TheEmptying.Modules.Map"
+    ],
+    "includePlatforms": [],
+    "excludePlatforms": [],
+    "allowUnsafeCode": false,
+    "overrideReferences": false,
+    "precompiledReferences": [],
+    "autoReferenced": true,
+    "defineConstraints": [],
+    "versionDefines": [],
+    "noEngineReferences": false
+}

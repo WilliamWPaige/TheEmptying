@@ -1,4 +1,5 @@
 using System;
+using System.Collections;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
@@ -243,32 +244,69 @@ namespace TheEmptying.Core.Content
             {
                 foreach (ContentEntry entry in database.ListByType(typeName))
                 {
-                    ContentDefinition definition = entry.Definition;
+                    ResolveReferencesOn(entry.Definition, entry.Definition, entry, database, report);
+                }
+            }
+        }
 
-                    foreach (PropertyInfo prop in definition.GetType().GetProperties(BindingFlags.Public | BindingFlags.Instance))
+        /// <summary>
+        /// Checks every ContentRef&lt;&gt; property on target against the
+        /// database (deferred until every source is loaded, so load order
+        /// never matters), reporting a dangling reference against the
+        /// owning definition's own Id. Also looks one list deep - target's
+        /// own List&lt;&gt; properties (R28: BuildingContent.Materials, a
+        /// list of small requirement structs each holding its own
+        /// ContentRef&lt;&gt;) - since that's as deep as any content type
+        /// needs so far.
+        /// </summary>
+        private void ResolveReferencesOn(ContentDefinition owner, object target, ContentEntry entry, ContentDatabase database, ContentLoadReport report)
+        {
+            if (target == null)
+            {
+                return;
+            }
+
+            foreach (PropertyInfo prop in target.GetType().GetProperties(BindingFlags.Public | BindingFlags.Instance))
+            {
+                if (prop.GetIndexParameters().Length > 0)
+                {
+                    continue;
+                }
+
+                if (prop.PropertyType.IsGenericType && prop.PropertyType.GetGenericTypeDefinition() == typeof(ContentRef<>))
+                {
+                    CheckContentRef(owner, prop, prop.GetValue(target), entry, database, report);
+                    continue;
+                }
+
+                if (ReferenceEquals(target, owner) && prop.PropertyType != typeof(string) && typeof(IEnumerable).IsAssignableFrom(prop.PropertyType))
+                {
+                    if (prop.GetValue(target) is IEnumerable elements)
                     {
-                        if (!prop.PropertyType.IsGenericType || prop.PropertyType.GetGenericTypeDefinition() != typeof(ContentRef<>))
+                        foreach (object element in elements)
                         {
-                            continue;
-                        }
-
-                        object refValue = prop.GetValue(definition);
-                        var refId = (string)prop.PropertyType.GetProperty("Id").GetValue(refValue);
-                        if (string.IsNullOrEmpty(refId))
-                        {
-                            continue;
-                        }
-
-                        Type targetClrType = prop.PropertyType.GetGenericArguments()[0];
-                        bool resolved = _types.TryGetTypeNameForClrType(targetClrType, out string targetTypeName)
-                                         && database.TryGet(targetTypeName, refId, out _);
-
-                        if (!resolved)
-                        {
-                            report.Problems.Add(new ContentValidationProblem(entry.SourceId, entry.SourceFile, definition.Id, prop.Name, $"References '{refId}', which does not exist."));
+                            ResolveReferencesOn(owner, element, entry, database, report);
                         }
                     }
                 }
+            }
+        }
+
+        private void CheckContentRef(ContentDefinition owner, PropertyInfo prop, object refValue, ContentEntry entry, ContentDatabase database, ContentLoadReport report)
+        {
+            var refId = (string)prop.PropertyType.GetProperty("Id").GetValue(refValue);
+            if (string.IsNullOrEmpty(refId))
+            {
+                return;
+            }
+
+            Type targetClrType = prop.PropertyType.GetGenericArguments()[0];
+            bool resolved = _types.TryGetTypeNameForClrType(targetClrType, out string targetTypeName)
+                             && database.TryGet(targetTypeName, refId, out _);
+
+            if (!resolved)
+            {
+                report.Problems.Add(new ContentValidationProblem(entry.SourceId, entry.SourceFile, owner.Id, prop.Name, $"References '{refId}', which does not exist."));
             }
         }
 

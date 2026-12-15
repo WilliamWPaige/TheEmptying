@@ -12,6 +12,7 @@ using TheEmptying.Core.Saves;
 using TheEmptying.Core.Startup;
 using TheEmptying.Core.Timekeeping;
 using TheEmptying.Modules.Buildings;
+using TheEmptying.Modules.Construction;
 using TheEmptying.Modules.Discovery;
 using TheEmptying.Modules.Jobs;
 using TheEmptying.Modules.LooseItems;
@@ -21,6 +22,7 @@ using TheEmptying.Modules.Ponds;
 using TheEmptying.Modules.Resources;
 using TheEmptying.Modules.Zones;
 using TheEmptying.Presentation.Buildings;
+using TheEmptying.Presentation.Construction;
 using TheEmptying.Presentation.Content;
 using TheEmptying.Presentation.DevTools;
 using TheEmptying.Presentation.Discovery;
@@ -120,6 +122,10 @@ namespace TheEmptying.Presentation
         private PeopleWindowPresenter _peopleWindow;
         private JobsModule _jobsModule;
         private JobsWindowPresenter _jobsWindow;
+        private ConstructionModule _constructionModule;
+        private ConstructionSitePresenter _constructionSitePresenter;
+        private BuildWindowPresenter _buildWindow;
+        private BuildPlacementController _buildPlacement;
         private VisualElement _gameOverScreen;
         private Button _zonesButton;
         private Button _discoveriesButton;
@@ -127,6 +133,7 @@ namespace TheEmptying.Presentation
         private Button _overlaysButton;
         private Button _peopleButton;
         private Button _jobsButton;
+        private Button _buildButton;
 
         /// <summary>R11: only set before founding; destroyed for good once the kingdom is founded.</summary>
         private StartingSiteMarkerPresenter _siteMarker;
@@ -220,6 +227,7 @@ namespace TheEmptying.Presentation
             BuildResourcesWindow();
             BuildPeopleWindow();
             BuildJobsWindow();
+            BuildBuildWindow();
             BuildZoningMenu();
             BuildOverlaysMenu();
             RefreshZoneVisibility();
@@ -391,6 +399,7 @@ namespace TheEmptying.Presentation
             _discoveryModule = modules.OfType<DiscoveryModule>().First();
             _resourcesModule = modules.OfType<ResourcesModule>().First();
             _jobsModule = modules.OfType<JobsModule>().First();
+            _constructionModule = modules.OfType<ConstructionModule>().First();
             WireUpPersonDecisionLog();
             WireUpDiscoveryNotifications();
             WireUpZoneMoveNotifications(null);
@@ -538,6 +547,12 @@ namespace TheEmptying.Presentation
             _buildingPresenter = gameObject.AddComponent<BuildingPresenter>();
             _buildingPresenter.Initialize(_floatingOrigin);
 
+            _constructionSitePresenter = gameObject.AddComponent<ConstructionSitePresenter>();
+            _constructionSitePresenter.Initialize(_floatingOrigin, _constructionModule);
+
+            _buildPlacement = gameObject.AddComponent<BuildPlacementController>();
+            _buildPlacement.Initialize(_constructionModule, _mapModule, _floatingOrigin, camera, _uiDocument.rootVisualElement, ShowToast);
+
             _zonePresenter = gameObject.AddComponent<ZonePresenter>();
             _zonePresenter.Initialize(_floatingOrigin, _simulation.Content, _mapModule);
             _zonePresenter.Rebuild(_zonesModule);
@@ -561,6 +576,7 @@ namespace TheEmptying.Presentation
                 _zonesModule,
                 _pondsModule,
                 _looseItemsModule,
+                _constructionModule,
                 _simulation.Content,
                 _floatingOrigin,
                 _cameraController,
@@ -568,12 +584,15 @@ namespace TheEmptying.Presentation
                 _buildingPresenter,
                 _zonePresenter,
                 _stockpileStackPresenter,
+                _constructionSitePresenter,
                 _worldMapView.Decorations,
                 _pondsPresenter,
                 _looseItemPresenter,
                 camera,
                 _uiDocument.rootVisualElement,
                 ShowToast);
+
+            _worldSelection.BuildPlacement = _buildPlacement;
         }
 
         /// <summary>
@@ -681,6 +700,13 @@ namespace TheEmptying.Presentation
             _jobsWindow.Initialize(_uiDocument.rootVisualElement, _jobsModule, _peopleModule, _simulation.Content);
         }
 
+        /// <summary>R28: the Build window - built once; Load() rebinds it to the freshly loaded ConstructionModule and content. Choosing a building arms the placement ghost.</summary>
+        private void BuildBuildWindow()
+        {
+            _buildWindow = gameObject.AddComponent<BuildWindowPresenter>();
+            _buildWindow.Initialize(_uiDocument.rootVisualElement, _constructionModule, _simulation.Content, buildingId => _buildPlacement?.Arm(buildingId));
+        }
+
         /// <summary>R26: refreshes the Resources window the moment anything is newly found, and shows the "X found Y: Z can now be harvested." popup, whether or not that window happens to be open. previousResourcesModule/previousPeopleModule (if any) are unsubscribed first, since Load() replaces both module instances on every call.</summary>
         private void WireUpResourceFoundNotifications(ResourcesModule previousResourcesModule, PeopleModule previousPeopleModule)
         {
@@ -750,6 +776,7 @@ namespace TheEmptying.Presentation
                 _worldSelection,
                 _peopleWindow,
                 _jobsWindow,
+                _buildWindow,
                 HideToastNow,
                 ShowToast,
                 () => _overlaysMenu?.Close(),
@@ -807,7 +834,7 @@ namespace TheEmptying.Presentation
         private void BuildEscapeMenu()
         {
             _escapeMenu = gameObject.AddComponent<EscapeMenuPresenter>();
-            _escapeMenu.Initialize(_uiDocument.rootVisualElement, this, _debugWindow, _worldSelection, _discoveriesWindow, _resourcesWindow, _peopleWindow, _jobsWindow);
+            _escapeMenu.Initialize(_uiDocument.rootVisualElement, this, _debugWindow, _worldSelection, _discoveriesWindow, _resourcesWindow, _peopleWindow, _jobsWindow, _buildWindow);
         }
 
         /// <summary>R11: "Found your kingdom here?" - opened by clicking the starting site marker.</summary>
@@ -974,6 +1001,12 @@ namespace TheEmptying.Presentation
                 return;
             }
 
+            if (_buildPlacement != null && _buildPlacement.IsArmed)
+            {
+                _buildPlacement.Cancel();
+                return;
+            }
+
             if (_debugWindow.IsOpen)
             {
                 _debugWindow.ToggleWindow();
@@ -1001,6 +1034,12 @@ namespace TheEmptying.Presentation
             if (_jobsWindow != null && _jobsWindow.IsOpen)
             {
                 _jobsWindow.HandleEscapePressed();
+                return;
+            }
+
+            if (_buildWindow != null && _buildWindow.IsOpen)
+            {
+                _buildWindow.HandleEscapePressed();
                 return;
             }
 
@@ -1361,6 +1400,8 @@ namespace TheEmptying.Presentation
             _hudPanel.Add(_peopleButton);
             _jobsButton = BuildHudButton("Jobs", () => OpenHudTabWindow(_jobsWindow != null && _jobsWindow.IsOpen, () => _jobsWindow?.Open()));
             _hudPanel.Add(_jobsButton);
+            _buildButton = BuildHudButton("Build", () => OpenHudTabWindow(_buildWindow != null && _buildWindow.IsOpen, () => _buildWindow?.Open()));
+            _hudPanel.Add(_buildButton);
             _hudPanel.Add(BuildErrorBadge());
             root.Add(_hudPanel);
 
@@ -1422,6 +1463,7 @@ namespace TheEmptying.Presentation
             _resourcesWindow?.Close();
             _peopleWindow?.Close();
             _jobsWindow?.Close();
+            _buildWindow?.Close();
             _overlaysMenu?.Close();
         }
 
@@ -1477,6 +1519,11 @@ namespace TheEmptying.Presentation
             if (_jobsButton != null)
             {
                 _jobsButton.style.display = foundedButtonsDisplay;
+            }
+
+            if (_buildButton != null)
+            {
+                _buildButton.style.display = foundedButtonsDisplay;
             }
         }
 
@@ -1573,6 +1620,7 @@ namespace TheEmptying.Presentation
                 _discoveryModule = modules.OfType<DiscoveryModule>().First();
                 _resourcesModule = modules.OfType<ResourcesModule>().First();
                 _jobsModule = modules.OfType<JobsModule>().First();
+                _constructionModule = modules.OfType<ConstructionModule>().First();
                 WireUpPersonDecisionLog();
                 ForceZoningPaintLogOnInEditor();
                 WireUpDiscoveryNotifications();
@@ -1583,6 +1631,9 @@ namespace TheEmptying.Presentation
                 _resourcesWindow?.Rebind(_resourcesModule, _zonesModule, _simulation.Content);
                 _peopleWindow?.Rebind(_peopleModule, _jobsModule);
                 _jobsWindow?.Rebind(_jobsModule, _peopleModule, _simulation.Content);
+                _buildWindow?.Rebind(_constructionModule, _simulation.Content);
+                _buildPlacement?.Rebind(_constructionModule, _mapModule);
+                _constructionSitePresenter?.Rebind(_constructionModule);
                 BuiltInConsoleCommands.RegisterAll(_simulation, this, this);
                 _cameraController?.Rebind(_simulation.Settings, _mapModule);
                 _worldMapView?.Rebind(_mapModule, _pondsModule, _simulation.Settings);
@@ -1597,7 +1648,7 @@ namespace TheEmptying.Presentation
                 _looseItemPresenter?.Rebuild(_looseItemsModule);
                 _looseItemPresenter?.SetIconsVisible(_itemIconsOverlayVisible);
                 _zoningMenu?.Rebind(_mapModule, _zonesModule, _simulation.Content, _simulation.Settings);
-                _worldSelection?.Rebind(_peopleModule, _jobsModule, _mapModule, _buildingsModule, _zonesModule, _pondsModule, _looseItemsModule, _simulation.Content);
+                _worldSelection?.Rebind(_peopleModule, _jobsModule, _mapModule, _buildingsModule, _zonesModule, _pondsModule, _looseItemsModule, _constructionModule, _simulation.Content);
                 _buildingPresenter?.Rebuild(_buildingsModule);
                 ShowSiteMarkerIfNotFounded();
                 BuildCheatMenu();

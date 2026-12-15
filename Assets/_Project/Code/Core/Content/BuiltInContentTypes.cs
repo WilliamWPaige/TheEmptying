@@ -232,6 +232,34 @@ namespace TheEmptying.Core.Content
             var content = (BuildingContent)definition;
             CheckIdPrefix(content.Id, "building.", context);
             ValidateFootprint(content.Id, content.DisplayName, content.FootprintWidth, content.FootprintDepth, context);
+
+            if (content.StageCount < 1)
+            {
+                context.ReportProblem(content.Id, "stageCount", "must be at least 1.");
+            }
+
+            if (content.WorkHoursUnskilled < 0 || content.WorkHoursSkilled < 0 || content.WorkHoursMaster < 0)
+            {
+                context.ReportProblem(content.Id, "workHours", "must not be negative.");
+            }
+
+            if (content.Materials != null)
+            {
+                foreach (BuildingMaterialRequirement material in content.Materials)
+                {
+                    if (material.Item.IsEmpty)
+                    {
+                        context.ReportProblem(content.Id, "materials", "needs an item.");
+                    }
+
+                    if (material.Amount < 1)
+                    {
+                        context.ReportProblem(content.Id, "materials", $"amount for '{material.Item.Id}' must be at least 1.");
+                    }
+
+                    // R28: a dangling item reference (the item id doesn't exist at all) is caught by ContentLoader's deferred ResolveReferences pass, which also walks a List<> one level deep for exactly this (BuildingMaterialRequirement.Item) - not here, since checking it immediately, while this building is loaded, would wrongly fail whenever its items happen to load later in source-folder order.
+                }
+            }
         }
 
         /// <summary>R14: one kind of action a person can perform, for the Discoveries window's Actions tab.</summary>

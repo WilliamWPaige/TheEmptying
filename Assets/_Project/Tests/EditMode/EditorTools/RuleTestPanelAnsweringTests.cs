@@ -64,9 +64,13 @@ namespace TheEmptying.Tests.EditMode.EditorTools
                 ""type"": ""module_manifest"",
                 ""items"": [ { ""id"": ""module.resources"", ""version"": 1, ""dependencies"": [], ""enabled"": true } ]
             }");
+            source.WriteDataFile("construction_manifest.json", @"{
+                ""type"": ""module_manifest"",
+                ""items"": [ { ""id"": ""module.construction"", ""version"": 1, ""dependencies"": [""module.people"", ""module.buildings"", ""module.zones"", ""module.loose_items"", ""module.resources"", ""module.map""], ""enabled"": true } ]
+            }");
             source.WriteDataFile("jobs_manifest.json", @"{
                 ""type"": ""module_manifest"",
-                ""items"": [ { ""id"": ""module.jobs"", ""version"": 1, ""dependencies"": [""module.people"", ""module.resources"", ""module.zones""], ""enabled"": true } ]
+                ""items"": [ { ""id"": ""module.jobs"", ""version"": 1, ""dependencies"": [""module.people"", ""module.resources"", ""module.zones"", ""module.construction""], ""enabled"": true } ]
             }");
             source.WriteDataFile("events.json", @"{
                 ""type"": ""event_definition"",
@@ -118,7 +122,8 @@ namespace TheEmptying.Tests.EditMode.EditorTools
                     { ""id"": ""setting.jobs.debt_game_over_copper"", ""label"": ""x"", ""valueType"": ""Number"", ""default"": 1000, ""minimum"": 1, ""maximum"": 1000000, ""category"": ""Jobs"", ""description"": ""x"" },
                     { ""id"": ""setting.jobs.default_wanted_scout"", ""label"": ""x"", ""valueType"": ""Integer"", ""default"": 1, ""minimum"": 0, ""maximum"": 100, ""category"": ""Jobs"", ""description"": ""x"" },
                     { ""id"": ""setting.jobs.default_wanted_forager"", ""label"": ""x"", ""valueType"": ""Integer"", ""default"": 0, ""minimum"": 0, ""maximum"": 100, ""category"": ""Jobs"", ""description"": ""x"" },
-                    { ""id"": ""setting.jobs.default_wanted_hauler"", ""label"": ""x"", ""valueType"": ""Integer"", ""default"": 0, ""minimum"": 0, ""maximum"": 100, ""category"": ""Jobs"", ""description"": ""x"" }
+                    { ""id"": ""setting.jobs.default_wanted_hauler"", ""label"": ""x"", ""valueType"": ""Integer"", ""default"": 0, ""minimum"": 0, ""maximum"": 100, ""category"": ""Jobs"", ""description"": ""x"" },
+                    { ""id"": ""setting.jobs.default_wanted_builder"", ""label"": ""x"", ""valueType"": ""Integer"", ""default"": 0, ""minimum"": 0, ""maximum"": 100, ""category"": ""Jobs"", ""description"": ""x"" }
                 ]
             }");
         }

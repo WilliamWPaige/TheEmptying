@@ -193,6 +193,9 @@ namespace TheEmptying.Modules.People
         /// <summary>R26: the skill scouting builds - not a setting, the design names this specific skill. R27: public, see ForagingSkillId.</summary>
         public const string ScoutingSkillId = "skill.scouting";
 
+        /// <summary>R28: the skill building a construction site builds - not a setting, the design names this specific skill. Public, see ForagingSkillId.</summary>
+        public const string ConstructionSkillId = "skill.construction";
+
         /// <summary>R23: how far (in meters) a loose item may be from a person for fair-game work to consider it (TEMPORARY placeholder).</summary>
         public const string LooseItemHaulReachMetersSettingId = "setting.people.loose_item_haul_reach_meters";
 
@@ -268,6 +271,12 @@ namespace TheEmptying.Modules.People
         /// <summary>R26: the chance, rolled once per person (never the Monarch) at creation, of having the adventure ambition (TEMPORARY placeholder).</summary>
         public const string AdventureAmbitionChanceSettingId = "setting.people.adventure_ambition_chance";
 
+        /// <summary>R28: the chance, rolled once per person (never the Monarch) at creation, of having the construction interest needed to qualify for the Builder job (TEMPORARY placeholder).</summary>
+        public const string ConstructionInterestChanceSettingId = "setting.people.construction_interest_chance";
+
+        /// <summary>R28: how much Unskilled-equivalent work one finished Build chunk is worth (TEMPORARY placeholder).</summary>
+        public const string WorkChunkMinutesSettingId = "setting.construction.work_chunk_minutes";
+
         /// <summary>R26: a scout keeps scouting as long as some resource type within this many meters of the keep hasn't been found yet (TEMPORARY placeholder).</summary>
         public const string ScoutRangeMetersSettingId = "setting.people.scout_range_meters";
 
@@ -325,6 +334,12 @@ namespace TheEmptying.Modules.People
 
         /// <summary>R26: the adventure ambition is rolled at creation from this own dedicated stream, not RollsStreamName - adding it must never shift the sequence every earlier roll (identity, skills, R25 traits) already depends on for determinism.</summary>
         private const string AdventureAmbitionStreamName = "people.adventure_ambition";
+
+        /// <summary>R28: old saves roll the construction interest on load from this stream, kept separate from every other stream purely for isolation.</summary>
+        private const string LegacyConstructionInterestStreamName = "people.legacy_construction_interest";
+
+        /// <summary>R28: the construction interest is rolled at creation from this own dedicated stream, not RollsStreamName - see AdventureAmbitionStreamName.</summary>
+        private const string ConstructionInterestStreamName = "people.construction_interest";
 
         /// <summary>R17: the one resource kind thirst drinks from - not a setting, the design names ponds specifically.</summary>
         private const string PondResourceId = "resource.pond";
@@ -391,7 +406,7 @@ namespace TheEmptying.Modules.People
         public string Id => ModuleId;
         public int Version => 1;
         public IReadOnlyList<string> Dependencies { get; } = new[] { MapModule.ModuleId, BuildingsModule.ModuleId, ZonesModule.ModuleId, PondsModule.ModuleId, LooseItemsModule.ModuleId, ResourcesModule.ModuleId };
-        public int SectionVersion => 13;
+        public int SectionVersion => 14;
 
         /// <summary>Every current person's Id and state, in ascending entity index order.</summary>
         public IEnumerable<KeyValuePair<EntityId, PersonState>> People => _people.Rows();
@@ -494,6 +509,7 @@ namespace TheEmptying.Modules.People
                 case ActionKind.Drinking: return "action.drinking";
                 case ActionKind.Sleeping: return "action.sleeping";
                 case ActionKind.SleepingInside: return "action.sleeping";
+                case ActionKind.Build: return "action.build";
                 default: return "action.unknown";
             }
         }
@@ -593,6 +609,30 @@ namespace TheEmptying.Modules.People
 
         /// <summary>R27: the Forager priority list (rank order), for a Forager job holder to choose what to gather next.</summary>
         public Func<IReadOnlyList<string>> ForagerPriorityItemsProvider { get; set; }
+
+        /// <summary>R28: who currently holds the Builder job - set by ModuleCatalog once JobsModule exists, same pattern as the other job-holder predicates.</summary>
+        public Func<EntityId, bool> BuilderJobHolderPredicate { get; set; }
+
+        /// <summary>R28: set by ModuleCatalog to ConstructionModule's TryGetOrAssignBuilderSite - finds (or keeps) a site for this Builder to work, up to its own per-site cap; null if none needs one right now.</summary>
+        public Func<EntityId, EntityId?> BuilderWorkSiteProvider { get; set; }
+
+        /// <summary>R28: set by ModuleCatalog - a site's footprint (min cell, width, depth), so People can find a free cell next to it for a Builder to stand on or a Hauler to deliver from. Null once the site no longer exists.</summary>
+        public Func<EntityId, (CellCoord MinCell, int Width, int Depth)?> ConstructionSiteFootprintProvider { get; set; }
+
+        /// <summary>R28: set by ModuleCatalog - a site's building type's work hours at each skill tier (Unskilled, Skilled, Master), for StartBuildingAction's skill blend. Null once the site no longer exists.</summary>
+        public Func<EntityId, (double Unskilled, double Skilled, double Master)?> ConstructionWorkHoursProvider { get; set; }
+
+        /// <summary>R28: set by ModuleCatalog - every outstanding (site, item) delivery need, oldest site first, for a Hauler's dispatch search.</summary>
+        public Func<IReadOnlyList<ConstructionDeliveryNeed>> ConstructionDeliveryNeedsProvider { get; set; }
+
+        /// <summary>R28: set by ModuleCatalog - called once a Build action chunk finishes, with the site and how many Unskilled-equivalent minutes of work to apply (Construction itself decides whether the current stage can actually use it right now).</summary>
+        public Action<EntityId, double> ConstructionWorkCompletedHandler { get; set; }
+
+        /// <summary>R28: set by ModuleCatalog - called the moment a Hauler delivers a carried item to a site (site, item, amount).</summary>
+        public Action<EntityId, string, int> ConstructionMaterialDeliveredHandler { get; set; }
+
+        /// <summary>R28: set by ModuleCatalog - called when a Builder stops working a site for any reason other than the site itself finishing, so Construction can free up the slot.</summary>
+        public Action<EntityId> ConstructionBuilderStoppedHandler { get; set; }
 
         /// <summary>R27: lets another module (Jobs) leave a short note on someone's personal log, the same way skill-ups and deliveries do.</summary>
         public void AddPersonNote(EntityId personId, string text, long tick)
@@ -900,6 +940,10 @@ namespace TheEmptying.Modules.People
             // R26: never for the Monarch - its own dedicated stream, not the shared one above, so adding this roll never shifts anyone else's (it would, sharing one sequential stream across every person founded together).
             SimRandom adventureRandom = _randomService.GetStream(AdventureAmbitionStreamName);
             state.AdventureAmbition = !isMonarch && adventureRandom.Chance((float)_settings.Get(AdventureAmbitionChanceSettingId));
+
+            // R28: never for the Monarch - its own dedicated stream, same reasoning as AdventureAmbition above.
+            SimRandom constructionInterestRandom = _randomService.GetStream(ConstructionInterestStreamName);
+            state.ConstructionInterest = !isMonarch && constructionInterestRandom.Chance((float)_settings.Get(ConstructionInterestChanceSettingId));
 
             return state;
         }
@@ -1889,6 +1933,35 @@ namespace TheEmptying.Modules.People
                     person.HaulingLooseItemId = null;
                     person.ForagingItemId = string.Empty;
                 }
+                else if (person.ConstructionSourceZoneId.HasValue)
+                {
+                    // R28: taking locked stock from a site's delivery source - Goal stays HaulingToConstructionSite, and ForagingItemId/ConstructionSiteId (already preset to this delivery's item and destination) are kept, so DecideHaulingToConstructionSite walks the carried goods to the site next.
+                    string itemId = person.ForagingItemId;
+                    if (!string.IsNullOrEmpty(itemId))
+                    {
+                        int wantToTake = Math.Max(0, ItemCarryAmount(itemId) - person.CarriedAmountOf(itemId));
+                        int taken = wantToTake > 0 ? _zonesModule.ConsumeLockedAmount(person.ConstructionSourceZoneId.Value, itemId, wantToTake) : 0;
+
+                        if (taken > 0)
+                        {
+                            person.AddCarried(itemId, taken);
+                            PostItemHeld(itemId);
+                        }
+                    }
+
+                    person.ConstructionSourceZoneId = null;
+                }
+
+                return;
+            }
+
+            if (action.Kind == ActionKind.Build)
+            {
+                if (person.ConstructionSiteId.HasValue)
+                {
+                    double chunkMinutes = _settings.Get(WorkChunkMinutesSettingId);
+                    ConstructionWorkCompletedHandler?.Invoke(person.ConstructionSiteId.Value, chunkMinutes);
+                }
             }
         }
 
@@ -1987,6 +2060,14 @@ namespace TheEmptying.Modules.People
                     DecideScouting(id, person, tick);
                     return;
 
+                case PersonGoal.Building:
+                    DecideBuilding(id, person, tick);
+                    return;
+
+                case PersonGoal.HaulingToConstructionSite:
+                    DecideHaulingToConstructionSite(id, person, tick);
+                    return;
+
                 default:
                     if (person.IsCarryingAnything)
                     {
@@ -2009,14 +2090,19 @@ namespace TheEmptying.Modules.People
                         return;
                     }
 
-                    // R27: a Hauler looks for loose pickups and Move-order hauling, nearest first (a tie favors the loose pickup); a Forager looks for the top-ranked item some stockpile can take. Neither is anyone's job unless the crown hired them for it.
+                    // R27/R28: a Hauler looks for loose pickups, Move-order hauling and construction deliveries, nearest first (a tie favors the loose pickup, then the move order); a Forager looks for the top-ranked item some stockpile can take. None of these is anyone's job unless the crown hired them for it.
                     if (ShouldThisPersonHaul(id))
                     {
                         CellCoord haulSearchCell = _mapModule.WorldToCell(person.WorldX, person.WorldZ);
                         bool foundLoose = TryFindNearestLooseItemForHauling(id, haulSearchCell, out EntityId looseItemToHaul, out CellCoord looseItemCell);
                         bool foundMove = TryFindNearestMoveOrderHaulingWork(id, haulSearchCell, out EntityId moveSourceZoneId, out EntityId moveTargetZoneId, out string moveItemId, out CellCoord moveApproachCell);
+                        bool foundConstruction = TryFindNearestConstructionDeliveryWork(id, haulSearchCell, out EntityId deliverySourceZoneId, out EntityId deliverySiteId, out string deliveryItemId, out CellCoord deliveryApproachCell);
 
-                        if (foundLoose && (!foundMove || DistanceSquaredBetweenCells(haulSearchCell, looseItemCell) <= DistanceSquaredBetweenCells(haulSearchCell, moveApproachCell)))
+                        double looseDistance = foundLoose ? DistanceSquaredBetweenCells(haulSearchCell, looseItemCell) : double.PositiveInfinity;
+                        double moveDistance = foundMove ? DistanceSquaredBetweenCells(haulSearchCell, moveApproachCell) : double.PositiveInfinity;
+                        double constructionDistance = foundConstruction ? DistanceSquaredBetweenCells(haulSearchCell, deliveryApproachCell) : double.PositiveInfinity;
+
+                        if (foundLoose && looseDistance <= moveDistance && looseDistance <= constructionDistance)
                         {
                             person.HaulingLooseItemId = looseItemToHaul;
                             person.Goal = PersonGoal.HaulingLooseItem;
@@ -2025,13 +2111,24 @@ namespace TheEmptying.Modules.People
                             return;
                         }
 
-                        if (foundMove)
+                        if (foundMove && moveDistance <= constructionDistance)
                         {
                             person.MoveOrderSourceZoneId = moveSourceZoneId;
                             person.ForagingDeliveryZoneId = moveTargetZoneId;
                             person.ForagingItemId = moveItemId;
                             person.Goal = PersonGoal.HaulingStockpileMove;
                             LogDecision(person, $"stockpile {moveSourceZoneId} has a move order needing {moveItemId} hauled to {moveTargetZoneId} - taking it on before gathering anything.");
+                            DecideNextAction(id, person, tick);
+                            return;
+                        }
+
+                        if (foundConstruction)
+                        {
+                            person.ConstructionSourceZoneId = deliverySourceZoneId;
+                            person.ConstructionSiteId = deliverySiteId;
+                            person.ForagingItemId = deliveryItemId;
+                            person.Goal = PersonGoal.HaulingToConstructionSite;
+                            LogDecision(person, $"site {deliverySiteId} needs {deliveryItemId} hauled from stockpile {deliverySourceZoneId} - taking it on before gathering anything.");
                             DecideNextAction(id, person, tick);
                             return;
                         }
@@ -2044,6 +2141,20 @@ namespace TheEmptying.Modules.People
                         {
                             person.ForagingItemId = itemToForage;
                             person.Goal = PersonGoal.ForagingForStockpile;
+                            DecideNextAction(id, person, tick);
+                            return;
+                        }
+                    }
+
+                    // R28: a Builder takes (or keeps) whatever site Construction currently has open for them.
+                    if (ShouldThisPersonBuild(id))
+                    {
+                        EntityId? siteToBuild = BuilderWorkSiteProvider?.Invoke(id);
+                        if (siteToBuild.HasValue)
+                        {
+                            person.ConstructionSiteId = siteToBuild;
+                            person.Goal = PersonGoal.Building;
+                            LogDecision(person, $"site {siteToBuild.Value} needs building - taking it on.");
                             DecideNextAction(id, person, tick);
                             return;
                         }
@@ -2301,6 +2412,8 @@ namespace TheEmptying.Modules.People
         private bool ShouldThisPersonHaul(EntityId id) => HaulerJobHolderPredicate != null && HaulerJobHolderPredicate(id);
 
         private bool ShouldThisPersonForage(EntityId id) => ForagerJobHolderPredicate != null && ForagerJobHolderPredicate(id);
+
+        private bool ShouldThisPersonBuild(EntityId id) => BuilderJobHolderPredicate != null && BuilderJobHolderPredicate(id);
 
         /// <summary>R27: the highest-ranked item on the Forager priority list that some crown stockpile currently has room for; null if none of them do.</summary>
         private string ChooseForagerPriorityItem()
@@ -3004,6 +3117,282 @@ namespace TheEmptying.Modules.People
 
             LogDecision(person, $"walking to {approachCell.Value} to pick up {itemId} to move.");
             StartWalk(id, person, approachCell.Value, "Off to pick up goods to move to another stockpile.", tick);
+        }
+
+        /// <summary>
+        /// R28: fair-game construction-delivery work - every outstanding
+        /// (site, item) need Construction currently reports (oldest site
+        /// first), matched against every stockpile currently holding a
+        /// lock on that item, picking the nearest reachable one. Nearest
+        /// by its approach cell, compared against loose and Move-order
+        /// hauling work the same way those two already compare to each
+        /// other.
+        /// </summary>
+        private bool TryFindNearestConstructionDeliveryWork(EntityId selfId, CellCoord startCell, out EntityId sourceZoneId, out EntityId siteId, out string itemContentId, out CellCoord approachCell)
+        {
+            sourceZoneId = default;
+            siteId = default;
+            itemContentId = null;
+            approachCell = default;
+
+            if (ConstructionDeliveryNeedsProvider == null)
+            {
+                return false;
+            }
+
+            IReadOnlyList<ConstructionDeliveryNeed> needs = ConstructionDeliveryNeedsProvider();
+            if (needs == null || needs.Count == 0)
+            {
+                return false;
+            }
+
+            double maxDistanceMeters = _settings.Get(PathfindingMaxDistanceMetersSettingId);
+            double cellSize = _mapModule.CellSizeMeters;
+            SimRandom random = _randomService.GetStream(ActionsStreamName);
+
+            foreach (ConstructionDeliveryNeed need in needs)
+            {
+                List<EntityId> candidateZones = _zonesModule.GetZonesWithLockedAmount(need.ItemId).ToList();
+
+                foreach (EntityId candidateZoneId in candidateZones)
+                {
+                    if (!_zonesModule.TryGetZone(candidateZoneId, out ZoneState zone))
+                    {
+                        continue;
+                    }
+
+                    CellCoord? cell = TryPickApproachCellForEating(candidateZoneId, zone, need.ItemId, random, cellSize, selfId);
+                    if (!cell.HasValue)
+                    {
+                        continue;
+                    }
+
+                    List<CellCoord> path = CellPathFinder.FindPath(startCell, cell.Value, maxDistanceMeters, cellSize, CellTraversalCost);
+                    if (path == null)
+                    {
+                        continue;
+                    }
+
+                    sourceZoneId = candidateZoneId;
+                    siteId = need.SiteId;
+                    itemContentId = need.ItemId;
+                    approachCell = cell.Value;
+                    return true;
+                }
+            }
+
+            return false;
+        }
+
+        private void DecideBuilding(EntityId id, PersonState person, long tick)
+        {
+            if (!person.ConstructionSiteId.HasValue)
+            {
+                person.Goal = PersonGoal.None;
+                DecideNextAction(id, person, tick);
+                return;
+            }
+
+            EntityId siteId = person.ConstructionSiteId.Value;
+            (CellCoord MinCell, int Width, int Depth)? footprint = ConstructionSiteFootprintProvider?.Invoke(siteId);
+            if (!footprint.HasValue)
+            {
+                LogDecision(person, "the building site is gone - back to whatever comes next.");
+                ConstructionBuilderStoppedHandler?.Invoke(id);
+                person.ConstructionSiteId = null;
+                person.Goal = PersonGoal.None;
+                DecideNextAction(id, person, tick);
+                return;
+            }
+
+            CellCoord currentCell = _mapModule.WorldToCell(person.WorldX, person.WorldZ);
+            if (IsCellAdjacentToFootprint(currentCell, footprint.Value.MinCell, footprint.Value.Width, footprint.Value.Depth))
+            {
+                LogDecision(person, "working on the building site.");
+                StartBuildingAction(id, person, tick);
+                return;
+            }
+
+            CellCoord? standCell = TryFindFreeCellAdjacentToFootprint(footprint.Value.MinCell, footprint.Value.Width, footprint.Value.Depth, currentCell, id);
+            if (!standCell.HasValue)
+            {
+                LogDecision(person, "no free cell next to the building site - waiting for a spot to free up.");
+                StartWaitingForSpot(id, person, tick);
+                return;
+            }
+
+            LogDecision(person, $"walking to {standCell.Value} to work on the building site.");
+            StartWalk(id, person, standCell.Value, "Off to work on a building site.", tick);
+        }
+
+        private void StartBuildingAction(EntityId id, PersonState person, long tick)
+        {
+            int skillLevel = person.Skills.TryGetValue(ConstructionSkillId, out int level) ? level : 1;
+            double chunkMinutes = _settings.Get(WorkChunkMinutesSettingId);
+
+            double unskilledMinutes = chunkMinutes;
+            double skilledMinutes = chunkMinutes;
+            double masterMinutes = chunkMinutes;
+
+            (double Unskilled, double Skilled, double Master)? hours = person.ConstructionSiteId.HasValue ? ConstructionWorkHoursProvider?.Invoke(person.ConstructionSiteId.Value) : null;
+            if (hours.HasValue && hours.Value.Unskilled > 0)
+            {
+                skilledMinutes = chunkMinutes * (hours.Value.Skilled / hours.Value.Unskilled);
+                masterMinutes = chunkMinutes * (hours.Value.Master / hours.Value.Unskilled);
+            }
+
+            double minutes = HarvestTimeBlend.BlendMinutes(skillLevel, unskilledMinutes, skilledMinutes, masterMinutes);
+            minutes = ApplyComfortWorkSlowdown(minutes, person);
+            long durationTicks = Math.Max(1, (long)Math.Round(minutes * CalendarConstants.TicksPerMinute));
+
+            person.CurrentAction = new PersonAction
+            {
+                Kind = ActionKind.Build,
+                Thought = "Working on a building site.",
+                StartTick = tick,
+                DurationTicks = durationTicks,
+                SkillId = ConstructionSkillId,
+                CurrentTickForProgress = tick
+            };
+
+            PostActionPerformed(ActionKind.Build);
+        }
+
+        private void DecideHaulingToConstructionSite(EntityId id, PersonState person, long tick)
+        {
+            string itemId = person.ForagingItemId;
+
+            if (!person.ConstructionSiteId.HasValue)
+            {
+                LogDecision(person, "the building site is gone - back to whatever comes next.");
+                person.ConstructionSourceZoneId = null;
+                person.ForagingItemId = string.Empty;
+                person.Goal = PersonGoal.None;
+                DecideNextAction(id, person, tick);
+                return;
+            }
+
+            EntityId siteId = person.ConstructionSiteId.Value;
+
+            if (person.ConstructionSourceZoneId.HasValue)
+            {
+                EntityId sourceZoneId = person.ConstructionSourceZoneId.Value;
+                if (!_zonesModule.TryGetZone(sourceZoneId, out ZoneState source) || string.IsNullOrEmpty(itemId) || _zonesModule.GetLockedAmount(sourceZoneId, itemId) <= 0)
+                {
+                    LogDecision(person, "the material to deliver is no longer there - back to whatever comes next.");
+                    person.ConstructionSourceZoneId = null;
+                    person.ConstructionSiteId = null;
+                    person.ForagingItemId = string.Empty;
+                    person.Goal = PersonGoal.None;
+                    DecideNextAction(id, person, tick);
+                    return;
+                }
+
+                CellCoord currentCell = _mapModule.WorldToCell(person.WorldX, person.WorldZ);
+                if (IsInsideZone(currentCell, sourceZoneId))
+                {
+                    LogDecision(person, $"taking {itemId} from the stockpile to deliver to a building site.");
+                    StartHaulingAction(id, person, tick, "Taking materials to a building site.");
+                    return;
+                }
+
+                CellCoord? approachCell = TryPickApproachCellForEating(sourceZoneId, source, itemId, _randomService.GetStream(ActionsStreamName), _mapModule.CellSizeMeters, id);
+                if (!approachCell.HasValue)
+                {
+                    LogDecision(person, "no free cell at the stockpile to pick up from - waiting for a spot to free up.");
+                    StartWaitingForSpot(id, person, tick);
+                    return;
+                }
+
+                LogDecision(person, $"walking to {approachCell.Value} to pick up {itemId} for a building site.");
+                StartWalk(id, person, approachCell.Value, "Off to pick up materials for a building site.", tick);
+                return;
+            }
+
+            if (string.IsNullOrEmpty(itemId) || person.CarriedAmountOf(itemId) <= 0)
+            {
+                LogDecision(person, "nothing left to deliver - back to whatever comes next.");
+                person.ConstructionSiteId = null;
+                person.ForagingItemId = string.Empty;
+                person.Goal = PersonGoal.None;
+                DecideNextAction(id, person, tick);
+                return;
+            }
+
+            (CellCoord MinCell, int Width, int Depth)? footprint = ConstructionSiteFootprintProvider?.Invoke(siteId);
+            if (!footprint.HasValue)
+            {
+                LogDecision(person, "the building site is gone - dropping what was being carried.");
+                CellCoord dropCell = _mapModule.WorldToCell(person.WorldX, person.WorldZ);
+                DropAllCarriedItemsAsLoose(person, dropCell);
+                person.ConstructionSiteId = null;
+                person.ForagingItemId = string.Empty;
+                person.Goal = PersonGoal.None;
+                DecideNextAction(id, person, tick);
+                return;
+            }
+
+            CellCoord current = _mapModule.WorldToCell(person.WorldX, person.WorldZ);
+            if (IsCellAdjacentToFootprint(current, footprint.Value.MinCell, footprint.Value.Width, footprint.Value.Depth))
+            {
+                int amount = person.CarriedAmountOf(itemId);
+                person.RemoveCarried(itemId, amount);
+                ConstructionMaterialDeliveredHandler?.Invoke(siteId, itemId, amount);
+                LogDecision(person, $"delivering {itemId} to the building site.");
+                person.ForagingItemId = string.Empty;
+                person.ConstructionSiteId = null;
+                person.Goal = PersonGoal.None;
+                DecideNextAction(id, person, tick);
+                return;
+            }
+
+            CellCoord? standCell = TryFindFreeCellAdjacentToFootprint(footprint.Value.MinCell, footprint.Value.Width, footprint.Value.Depth, current, id);
+            if (!standCell.HasValue)
+            {
+                LogDecision(person, "no free cell next to the building site to deliver from - waiting for a spot to free up.");
+                StartWaitingForSpot(id, person, tick);
+                return;
+            }
+
+            LogDecision(person, $"walking to {standCell.Value} to deliver {itemId} to the building site.");
+            StartWalk(id, person, standCell.Value, "Off to deliver materials to a building site.", tick);
+        }
+
+        /// <summary>R28: true for a cell in the one-cell ring just outside a footprint rectangle (where a Builder stands, or a Hauler delivers from) - never a cell the footprint itself covers.</summary>
+        private static bool IsCellAdjacentToFootprint(CellCoord cell, CellCoord minCell, int width, int depth)
+        {
+            bool withinExpandedX = cell.X >= minCell.X - 1 && cell.X <= minCell.X + width;
+            bool withinExpandedZ = cell.Z >= minCell.Z - 1 && cell.Z <= minCell.Z + depth;
+            bool insideFootprint = cell.X >= minCell.X && cell.X < minCell.X + width && cell.Z >= minCell.Z && cell.Z < minCell.Z + depth;
+            return withinExpandedX && withinExpandedZ && !insideFootprint;
+        }
+
+        /// <summary>R28: the free perimeter cell (the one-cell ring just outside a footprint) nearest fromCell - where a Builder stands to work, or a Hauler stands to deliver; null if every such cell is taken.</summary>
+        private CellCoord? TryFindFreeCellAdjacentToFootprint(CellCoord minCell, int width, int depth, CellCoord fromCell, EntityId selfId)
+        {
+            CellCoord? best = null;
+            double bestDistance = double.PositiveInfinity;
+
+            for (int x = minCell.X - 1; x <= minCell.X + width; x++)
+            {
+                for (int z = minCell.Z - 1; z <= minCell.Z + depth; z++)
+                {
+                    var cell = new CellCoord(x, z);
+                    if (!IsCellAdjacentToFootprint(cell, minCell, width, depth) || !IsCellFreeForPerson(cell, selfId))
+                    {
+                        continue;
+                    }
+
+                    double distance = DistanceSquaredBetweenCells(fromCell, cell);
+                    if (distance < bestDistance)
+                    {
+                        bestDistance = distance;
+                        best = cell;
+                    }
+                }
+            }
+
+            return best;
         }
 
         private bool TryStartOrWalkToMound(EntityId id, PersonState person, CellCoord currentCell, double maxDistanceMeters, long tick)
@@ -4169,6 +4558,10 @@ namespace TheEmptying.Modules.People
                 writer.WriteStringList(state.DislikedSkillIds);
                 WriteStringDoubleMap(writer, state.SkillExperienceHours);
 
+                writer.WriteBool(state.ConstructionInterest);
+                writer.WriteEntityId(state.ConstructionSiteId ?? EntityId.None);
+                writer.WriteEntityId(state.ConstructionSourceZoneId ?? EntityId.None);
+
                 writer.WriteBool(state.WalkStuckSinceTick.HasValue);
                 if (state.WalkStuckSinceTick.HasValue)
                 {
@@ -4290,6 +4683,21 @@ namespace TheEmptying.Modules.People
                 foreach (KeyValuePair<string, double> kvp in ReadStringDoubleMap(reader))
                 {
                     state.SkillExperienceHours[kvp.Key] = kvp.Value;
+                }
+
+                if (savedVersion >= 14)
+                {
+                    state.ConstructionInterest = reader.ReadBool();
+                    EntityId constructionSiteRaw = reader.ReadEntityId();
+                    state.ConstructionSiteId = constructionSiteRaw.IsNone ? (EntityId?)null : constructionSiteRaw;
+                    EntityId constructionSourceZoneRaw = reader.ReadEntityId();
+                    state.ConstructionSourceZoneId = constructionSourceZoneRaw.IsNone ? (EntityId?)null : constructionSourceZoneRaw;
+                }
+                else
+                {
+                    // R28: an old save never rolled this - roll it now, from the world seed, the same way a loaded old save's adventure ambition is rolled (never for the Monarch). No in-progress construction work to restore; the site/zone fields simply default to null.
+                    SimRandom legacyConstructionRandom = _randomService.GetStream(LegacyConstructionInterestStreamName);
+                    state.ConstructionInterest = state.Role != PersonRole.Monarch && legacyConstructionRandom.Chance((float)_settings.Get(ConstructionInterestChanceSettingId));
                 }
 
                 if (savedVersion >= 13 && reader.ReadBool())

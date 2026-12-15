@@ -57,10 +57,13 @@ namespace TheEmptying.Modules.Buildings
         }
 
         /// <summary>
-        /// Founding only: places a building centered on a world position,
-        /// with its one door cell in the middle of its south edge. Never
-        /// called for player input - the player can never place, move or
-        /// remove a building.
+        /// Places a building centered on a world position, with its one
+        /// door cell in the middle of its south edge. Called by the
+        /// founding flow (the keep) and, R28, by Construction once a
+        /// site's last stage finishes. Never called for player input - the
+        /// player can never place, move or remove a building directly;
+        /// placing one from the build menu goes through a construction
+        /// site first.
         /// </summary>
         public EntityId PlaceBuilding(string contentId, double worldX, double worldZ, int footprintWidth, int footprintDepth)
         {

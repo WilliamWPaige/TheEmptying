@@ -41,6 +41,9 @@ namespace TheEmptying.Modules.Discovery
         /// <summary>Posted by Buildings: a building was placed.</summary>
         private const string BuildingPlacedEventId = "event.buildings.placed";
 
+        /// <summary>R28: posted by Construction: a building site was placed - discovers its building type right away, same category as a finished building.</summary>
+        private const string ConstructionSitePlacedEventId = "event.construction.site_placed";
+
         /// <summary>Posted by Zones: a zone was placed.</summary>
         private const string ZonePlacedEventId = "event.zones.placed";
 
@@ -69,6 +72,7 @@ namespace TheEmptying.Modules.Discovery
             context.Subscribe(ResourceHarvestedEventId, posted => HandleTrigger(ResourceCategory, posted));
             context.Subscribe(ActionPerformedEventId, posted => HandleTrigger(ActionCategory, posted));
             context.Subscribe(BuildingPlacedEventId, posted => HandleTrigger(BuildingCategory, posted));
+            context.Subscribe(ConstructionSitePlacedEventId, posted => HandleTrigger(BuildingCategory, posted));
             context.Subscribe(ZonePlacedEventId, posted => HandleTrigger(ZoneCategory, posted));
         }
 

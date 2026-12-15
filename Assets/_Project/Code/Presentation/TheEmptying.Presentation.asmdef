@@ -12,6 +12,7 @@
         "TheEmptying.Modules.Discovery",
         "TheEmptying.Modules.Resources",
         "TheEmptying.Modules.Jobs",
+        "TheEmptying.Modules.Construction",
         "Unity.InputSystem",
         "Newtonsoft.Json"
     ],

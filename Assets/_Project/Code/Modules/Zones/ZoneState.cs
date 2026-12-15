@@ -57,5 +57,8 @@ namespace TheEmptying.Modules.Zones
 
         /// <summary>No more of this item is taken in. Replaces the old Block.</summary>
         public bool DontStore { get; set; }
+
+        /// <summary>R28: how much of this item at this stockpile is locked to a construction site - untouchable by eating, Move orders and general removal; never more than the amount actually stored.</summary>
+        public int LockedAmount { get; set; }
     }
 }

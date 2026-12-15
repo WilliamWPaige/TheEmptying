@@ -7,6 +7,7 @@ using TheEmptying.Core.Events;
 using TheEmptying.Core.Modules;
 using TheEmptying.Core.Saves;
 using TheEmptying.Core.Scheduling;
+using TheEmptying.Modules.Construction;
 using TheEmptying.Modules.People;
 using TheEmptying.Modules.Resources;
 using TheEmptying.Modules.Zones;
@@ -14,15 +15,17 @@ using TheEmptying.Modules.Zones;
 namespace TheEmptying.Modules.Jobs
 {
     /// <summary>
-    /// R27: crown jobs (Scout, Forager, Hauler - Builder and construction
-    /// come later) with wages. Depends on People (who can hold a job, and
-    /// to drive their behavior), Resources (Forager's priority list is
-    /// built from found no-tool items) and Zones (Hauler needs a
-    /// stockpile to exist). PeopleModule knows nothing about this module
-    /// by name - it only exposes a few delegate properties
-    /// (ScoutJobHolderPredicate and friends) that ModuleCatalog wires up
-    /// to this module's methods after constructing both, so the
-    /// dependency only ever runs one way.
+    /// R27/R28: crown jobs (Scout, Forager, Hauler, Builder) with wages.
+    /// Depends on People (who can hold a job, and to drive their
+    /// behavior), Resources (Forager's priority list is built from found
+    /// no-tool items), Zones (Hauler needs a stockpile to exist) and
+    /// Construction (Builder is available once a buildable building
+    /// exists). PeopleModule knows nothing about this module by name - it
+    /// only exposes a few delegate properties (ScoutJobHolderPredicate and
+    /// friends) that ModuleCatalog wires up to this module's methods after
+    /// constructing both, so the dependency only ever runs one way;
+    /// ConstructionModule gets the same treatment the other way (its
+    /// BuilderJobHolderPredicate is wired to this module's IsBuilderJobHolder).
     /// </summary>
     public sealed class JobsModule : IModule, ISaveableModule
     {
@@ -33,12 +36,17 @@ namespace TheEmptying.Modules.Jobs
         public const string DefaultWantedScoutSettingId = "setting.jobs.default_wanted_scout";
         public const string DefaultWantedForagerSettingId = "setting.jobs.default_wanted_forager";
         public const string DefaultWantedHaulerSettingId = "setting.jobs.default_wanted_hauler";
+        public const string DefaultWantedBuilderSettingId = "setting.jobs.default_wanted_builder";
 
-        private static readonly JobKind[] AllJobs = { JobKind.Scout, JobKind.Forager, JobKind.Hauler };
+        private static readonly JobKind[] AllJobs = { JobKind.Scout, JobKind.Forager, JobKind.Hauler, JobKind.Builder };
+
+        /// <summary>R28: an old save (SectionVersion &lt; 2) only ever wrote these three - Builder didn't exist yet.</summary>
+        private static readonly JobKind[] LegacyJobs = { JobKind.Scout, JobKind.Forager, JobKind.Hauler };
 
         private readonly PeopleModule _peopleModule;
         private readonly ResourcesModule _resourcesModule;
         private readonly ZonesModule _zonesModule;
+        private readonly ConstructionModule _constructionModule;
 
         private ModuleContext _context;
 
@@ -47,25 +55,29 @@ namespace TheEmptying.Modules.Jobs
         private readonly HashSet<EntityId> _pendingRemoval = new HashSet<EntityId>();
         private readonly List<string> _foragerPriority = new List<string>();
 
+        /// <summary>R28: items on the Forager priority list the player has marked Skip - excluded from GetForagerPriorityListForDispatch, but still shown (and still ranked) in GetForagerPriorityList, so the toggle itself stays visible.</summary>
+        private readonly HashSet<string> _foragerSkipped = new HashSet<string>(StringComparer.Ordinal);
+
         private readonly List<DebtEntry> _debts = new List<DebtEntry>();
         private int _totalDebtTenthCopper;
         private bool _gameOverFired;
 
         public string Id => ModuleId;
         public int Version => 1;
-        public IReadOnlyList<string> Dependencies { get; } = new[] { PeopleModule.ModuleId, ResourcesModule.ModuleId, ZonesModule.ModuleId };
-        public int SectionVersion => 1;
+        public IReadOnlyList<string> Dependencies { get; } = new[] { PeopleModule.ModuleId, ResourcesModule.ModuleId, ZonesModule.ModuleId, ConstructionModule.ModuleId };
+        public int SectionVersion => 2;
 
         /// <summary>Fired once, the only time total debt reaches the game-over setting.</summary>
         public event Action GameOverDebtReached;
 
         public bool IsGameOver { get; private set; }
 
-        public JobsModule(PeopleModule peopleModule, ResourcesModule resourcesModule, ZonesModule zonesModule)
+        public JobsModule(PeopleModule peopleModule, ResourcesModule resourcesModule, ZonesModule zonesModule, ConstructionModule constructionModule)
         {
             _peopleModule = peopleModule;
             _resourcesModule = resourcesModule;
             _zonesModule = zonesModule;
+            _constructionModule = constructionModule;
         }
 
         public void Initialize(ModuleContext context)
@@ -80,6 +92,7 @@ namespace TheEmptying.Modules.Jobs
             _wanted[JobKind.Scout] = (int)context.Settings.Get(DefaultWantedScoutSettingId);
             _wanted[JobKind.Forager] = (int)context.Settings.Get(DefaultWantedForagerSettingId);
             _wanted[JobKind.Hauler] = (int)context.Settings.Get(DefaultWantedHaulerSettingId);
+            _wanted[JobKind.Builder] = (int)context.Settings.Get(DefaultWantedBuilderSettingId);
 
             context.RegisterSystem(new JobsUpkeepSystem(this), interval: 1, offset: 0, order: -1);
             context.Subscribe<NewDayEvent>(e => PayWages(e.Tick));
@@ -99,10 +112,12 @@ namespace TheEmptying.Modules.Jobs
         public bool IsScoutJobHolder(EntityId personId) => GetJobOf(personId) == JobKind.Scout;
         public bool IsHaulerJobHolder(EntityId personId) => GetJobOf(personId) == JobKind.Hauler;
         public bool IsForagerJobHolder(EntityId personId) => GetJobOf(personId) == JobKind.Forager;
+        public bool IsBuilderJobHolder(EntityId personId) => GetJobOf(personId) == JobKind.Builder;
+        /// <summary>R27/R28: the Forager priority list a Forager actually dispatches against - rank order, with every Skip-marked item left out entirely.</summary>
         public IReadOnlyList<string> GetForagerPriorityListForDispatch()
         {
             EnsureForagerPriorityIncludesAllFound();
-            return _foragerPriority;
+            return _foragerPriority.Where(id => !_foragerSkipped.Contains(id)).ToList();
         }
 
         // ----- queries -----
@@ -111,11 +126,15 @@ namespace TheEmptying.Modules.Jobs
 
         public IReadOnlyList<EntityId> GetHolders(JobKind job) => _holders[job];
 
+        /// <summary>R27: every item on the Forager priority list, rank order - the player-facing list, including Skip-marked items (see IsForagerSkipped), so the toggle itself stays visible.</summary>
         public IReadOnlyList<string> GetForagerPriorityList()
         {
             EnsureForagerPriorityIncludesAllFound();
             return _foragerPriority;
         }
+
+        /// <summary>R28: whether the player has marked this Forager priority item Skip - a Forager never gathers it, regardless of rank.</summary>
+        public bool IsForagerSkipped(string itemId) => _foragerSkipped.Contains(itemId);
 
         public int TotalDebtTenthCopper => _totalDebtTenthCopper;
 
@@ -134,7 +153,7 @@ namespace TheEmptying.Modules.Jobs
             return null;
         }
 
-        /// <summary>Scout is always available; Forager once any no-tool item is found; Hauler once any stockpile exists.</summary>
+        /// <summary>Scout is always available; Forager once any no-tool item is found; Hauler once any stockpile exists; Builder once Construction reports at least one buildable (unlocked) building.</summary>
         public bool IsAvailable(JobKind job)
         {
             switch (job)
@@ -146,6 +165,8 @@ namespace TheEmptying.Modules.Jobs
                     return _foragerPriority.Count > 0;
                 case JobKind.Hauler:
                     return _zonesModule.Stockpiles.Any();
+                case JobKind.Builder:
+                    return _constructionModule.HasAnyBuildableBuilding();
                 default:
                     return false;
             }
@@ -176,6 +197,19 @@ namespace TheEmptying.Modules.Jobs
             string swapped = _foragerPriority[toIndex];
             _foragerPriority[toIndex] = itemId;
             _foragerPriority[fromIndex] = swapped;
+        }
+
+        /// <summary>R28: the Forager priority list's Skip toggle - a skipped item is never gathered, regardless of rank.</summary>
+        public void SetForagerSkip(string itemId, bool skip)
+        {
+            if (skip)
+            {
+                _foragerSkipped.Add(itemId);
+            }
+            else
+            {
+                _foragerSkipped.Remove(itemId);
+            }
         }
 
         /// <summary>Testing only: adds a flat amount of crown debt owed to nobody in particular, so the game-over threshold can be exercised without waiting on real wages.</summary>
@@ -297,6 +331,8 @@ namespace TheEmptying.Modules.Jobs
                     return !person.DislikedSkillIds.Contains(PeopleModule.ForagingSkillId);
                 case JobKind.Hauler:
                     return !person.DislikedSkillIds.Contains(PeopleModule.HaulingSkillId);
+                case JobKind.Builder:
+                    return person.ConstructionInterest || !AnyEligiblePersonHasRealConstructionInterest();
                 default:
                     return false;
             }
@@ -312,6 +348,8 @@ namespace TheEmptying.Modules.Jobs
                     return person.LikedSkillIds.Contains(PeopleModule.ForagingSkillId);
                 case JobKind.Hauler:
                     return person.LikedSkillIds.Contains(PeopleModule.HaulingSkillId);
+                case JobKind.Builder:
+                    return person.LikedSkillIds.Contains(PeopleModule.ConstructionSkillId);
                 default:
                     return false;
             }
@@ -322,6 +360,20 @@ namespace TheEmptying.Modules.Jobs
             foreach (KeyValuePair<EntityId, PersonState> row in _peopleModule.People)
             {
                 if (IsEligibleRole(row.Value) && row.Value.AdventureAmbition)
+                {
+                    return true;
+                }
+            }
+
+            return false;
+        }
+
+        /// <summary>R28: the Builder equivalent of AnyEligiblePersonHasRealAdventureAmbition - as long as nobody eligible has the real construction interest, everyone qualifies, so there's always at least one Builder candidate.</summary>
+        private bool AnyEligiblePersonHasRealConstructionInterest()
+        {
+            foreach (KeyValuePair<EntityId, PersonState> row in _peopleModule.People)
+            {
+                if (IsEligibleRole(row.Value) && row.Value.ConstructionInterest)
                 {
                     return true;
                 }
@@ -444,6 +496,7 @@ namespace TheEmptying.Modules.Jobs
             }
 
             writer.WriteStringList(_foragerPriority);
+            writer.WriteStringList(_foragerSkipped.OrderBy(id => id, StringComparer.Ordinal).ToList());
 
             writer.WriteInt(_debts.Count);
             foreach (DebtEntry entry in _debts)
@@ -464,7 +517,9 @@ namespace TheEmptying.Modules.Jobs
         public void Read(SaveReader reader, int savedVersion)
         {
             _pendingRemoval.Clear();
-            foreach (JobKind job in AllJobs)
+
+            // R28: SectionVersion < 2 only ever wrote Scout/Forager/Hauler - Builder's wanted/holders stay at Initialize's fresh-game defaults (0 wanted, no holders).
+            foreach (JobKind job in savedVersion >= 2 ? AllJobs : LegacyJobs)
             {
                 _wanted[job] = reader.ReadInt();
                 _holders[job] = reader.ReadEntityIdList();
@@ -473,6 +528,12 @@ namespace TheEmptying.Modules.Jobs
 
             _foragerPriority.Clear();
             _foragerPriority.AddRange(reader.ReadStringList());
+
+            _foragerSkipped.Clear();
+            if (savedVersion >= 2)
+            {
+                _foragerSkipped.UnionWith(reader.ReadStringList());
+            }
 
             _debts.Clear();
             int debtCount = reader.ReadInt();

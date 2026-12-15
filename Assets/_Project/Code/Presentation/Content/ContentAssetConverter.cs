@@ -100,7 +100,13 @@ namespace TheEmptying.Presentation.Content
             Id = asset.Id,
             DisplayName = asset.DisplayName,
             FootprintWidth = asset.FootprintWidth,
-            FootprintDepth = asset.FootprintDepth
+            FootprintDepth = asset.FootprintDepth,
+            Materials = asset.Materials.Select(m => new BuildingMaterialRequirement { Item = new ContentRef<ItemContent>(m.itemId), Amount = m.amount }).ToList(),
+            StageCount = asset.StageCount,
+            WorkHoursUnskilled = asset.WorkHoursUnskilled,
+            WorkHoursSkilled = asset.WorkHoursSkilled,
+            WorkHoursMaster = asset.WorkHoursMaster,
+            BuildableFromMenu = asset.BuildableFromMenu
         };
     }
 }

@@ -1,0 +1,12 @@
+{
+    "type": "event_definition",
+    "items": [
+        {
+            "id": "event.construction.site_placed",
+            "visibility": "Hidden",
+            "reportingScore": 0,
+            "notabilityScore": 0,
+            "description": "R28: posted whenever a building site is placed - feeds the discovery system (the same way event.buildings.placed does for a finished building), so placing the first of a building type discovers it right away."
+        }
+    ]
+}

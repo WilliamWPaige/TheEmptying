@@ -1,10 +1,11 @@
 namespace TheEmptying.Modules.Jobs
 {
-    /// <summary>R27: the crown jobs. Builder (and construction) comes later.</summary>
+    /// <summary>R27/R28: the crown jobs.</summary>
     public enum JobKind
     {
         Scout,
         Forager,
-        Hauler
+        Hauler,
+        Builder
     }
 }

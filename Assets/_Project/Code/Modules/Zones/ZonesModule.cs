@@ -96,7 +96,7 @@ namespace TheEmptying.Modules.Zones
 
         public string Id => ModuleId;
         public int Version => 1;
-        public int SectionVersion => 6;
+        public int SectionVersion => 7;
         public IReadOnlyList<string> Dependencies { get; } = new[] { MapModule.ModuleId, BuildingsModule.ModuleId, PondsModule.ModuleId };
 
         public IEnumerable<KeyValuePair<EntityId, ZoneState>> Zones => _zones.Rows();
@@ -456,9 +456,12 @@ namespace TheEmptying.Modules.Zones
             return false;
         }
 
-        private static IEnumerable<string> DistinctStoredItemIds(ZoneState zone)
+        /// <summary>R28: every item with stock at this zone that isn't fully locked - what a Move order (and TryFindMovableItem) may actually take; a locked pile is skipped just like a hungry person skips it.</summary>
+        private IEnumerable<string> DistinctStoredItemIds(ZoneState zone)
         {
-            return zone.Spots.SelectMany(s => s.Piles).Where(p => p.AmountStored > 0).Select(p => p.ItemContentId).Distinct().OrderBy(id => id, StringComparer.Ordinal);
+            return zone.Spots.SelectMany(s => s.Piles).Where(p => p.AmountStored > 0).Select(p => p.ItemContentId).Distinct()
+                .Where(itemId => AmountStoredOf(zone, itemId) - LockedAmountOf(zone, itemId) > 0)
+                .OrderBy(id => id, StringComparer.Ordinal);
         }
 
         /// <summary>R24: checked on a short recurring interval (MoveOrderStatusSystem) for every active Move order - fires the "finished" or "newly held" events the moment either becomes true. A held order is never auto-resumed here; it stays held until the player chooses.</summary>
@@ -527,7 +530,7 @@ namespace TheEmptying.Modules.Zones
 
         #endregion
 
-        /// <summary>R13/R20/R22: removes up to amount of this item, taking from the least-full pile first (anywhere in the stockpile) and spilling into the next least-full pile if that one empties before amount is satisfied; returns how much was actually removed, never more than what's stored. An emptied pile is removed, freeing its quarters for the next pile.</summary>
+        /// <summary>R13/R20/R22/R28: removes up to amount of this item, taking from the least-full pile first (anywhere in the stockpile) and spilling into the next least-full pile if that one empties before amount is satisfied; returns how much was actually removed, never more than what's stored and locked (R28: nobody eats from a locked pile, and a Move order skips it too - this is the one general-removal path both go through). An emptied pile is removed, freeing its quarters for the next pile.</summary>
         public int RemoveItemFromStockpile(EntityId zoneId, string itemContentId, int amount)
         {
             if (amount <= 0 || !_zones.TryGet(zoneId, out ZoneState zone))
@@ -535,6 +538,13 @@ namespace TheEmptying.Modules.Zones
                 return 0;
             }
 
+            int available = AmountStoredOf(zone, itemContentId) - LockedAmountOf(zone, itemContentId);
+            int cappedAmount = Math.Min(amount, Math.Max(0, available));
+            return DrainPiles(zone, itemContentId, cappedAmount);
+        }
+
+        private static int DrainPiles(ZoneState zone, string itemContentId, int amount)
+        {
             int remaining = amount;
             int removed = 0;
 
@@ -559,6 +569,105 @@ namespace TheEmptying.Modules.Zones
 
             return removed;
         }
+
+        #region Material locking (R28)
+
+        private int LockedAmountOf(ZoneState zone, string itemContentId)
+        {
+            return zone.StockpileItems.TryGetValue(itemContentId, out StockpileItemEntry entry) ? entry.LockedAmount : 0;
+        }
+
+        /// <summary>R28: how much of this item at this stockpile is currently locked to a construction site.</summary>
+        public int GetLockedAmount(EntityId zoneId, string itemContentId)
+        {
+            return _zones.TryGet(zoneId, out ZoneState zone) ? LockedAmountOf(zone, itemContentId) : 0;
+        }
+
+        /// <summary>R28: how much of this item at this stockpile is stored but not locked - what eating, Move orders and a fresh lock may all draw from.</summary>
+        public int GetAvailableAmount(EntityId zoneId, string itemContentId)
+        {
+            return _zones.TryGet(zoneId, out ZoneState zone) ? Math.Max(0, AmountStoredOf(zone, itemContentId) - LockedAmountOf(zone, itemContentId)) : 0;
+        }
+
+        /// <summary>R28: locks up to amountNeeded of this item's currently-available (unlocked) stock at this zone to a construction site; returns how much was actually locked (never more than what's available).</summary>
+        public int LockAmount(EntityId zoneId, string itemContentId, int amountNeeded)
+        {
+            if (amountNeeded <= 0 || !_zones.TryGet(zoneId, out ZoneState zone))
+            {
+                return 0;
+            }
+
+            int toLock = Math.Min(amountNeeded, GetAvailableAmount(zoneId, itemContentId));
+            if (toLock <= 0)
+            {
+                return 0;
+            }
+
+            GetOrCreateEntry(zone, itemContentId).LockedAmount += toLock;
+            return toLock;
+        }
+
+        /// <summary>R28: releases up to amount of this item's lock at this zone, without touching the stock itself - used when a site is cancelled before a hauler carried the material away.</summary>
+        public void UnlockAmount(EntityId zoneId, string itemContentId, int amount)
+        {
+            if (amount <= 0 || !_zones.TryGet(zoneId, out ZoneState zone) || !zone.StockpileItems.TryGetValue(itemContentId, out StockpileItemEntry entry))
+            {
+                return;
+            }
+
+            entry.LockedAmount = Math.Max(0, entry.LockedAmount - amount);
+        }
+
+        /// <summary>R28: a Hauler's pickup for a construction delivery - removes up to amount of this item from stock and from its lock together (never more than what's locked). Returns how much was actually taken.</summary>
+        public int ConsumeLockedAmount(EntityId zoneId, string itemContentId, int amount)
+        {
+            if (amount <= 0 || !_zones.TryGet(zoneId, out ZoneState zone))
+            {
+                return 0;
+            }
+
+            int toTake = Math.Min(amount, LockedAmountOf(zone, itemContentId));
+            if (toTake <= 0)
+            {
+                return 0;
+            }
+
+            int removed = DrainPiles(zone, itemContentId, toTake);
+            GetOrCreateEntry(zone, itemContentId).LockedAmount = Math.Max(0, LockedAmountOf(zone, itemContentId) - removed);
+            return removed;
+        }
+
+        /// <summary>R28: every stockpile currently holding a lock on this item, ascending EntityId order (for determinism) - a construction delivery hauler's pickup candidates.</summary>
+        public IEnumerable<EntityId> GetZonesWithLockedAmount(string itemContentId)
+        {
+            return Stockpiles.Where(row => LockedAmountOf(row.Value, itemContentId) > 0).Select(row => row.Key).OrderBy(id => id.Index);
+        }
+
+        /// <summary>R28: every stockpile currently holding available (unlocked) stock of this item, ascending EntityId order (for determinism) - where a fresh lock may be placed.</summary>
+        public IEnumerable<EntityId> GetZonesWithAvailableAmount(string itemContentId)
+        {
+            return Stockpiles.Where(row => GetAvailableAmount(row.Key, itemContentId) > 0).Select(row => row.Key).OrderBy(id => id.Index);
+        }
+
+        /// <summary>R28: releases up to amount of this item's lock, taken from any zone(s) that hold one (fungible - it doesn't matter which, since a lock isn't tied to a particular site in ZonesModule itself) - used when a site's own locked-but-not-yet-delivered share is unlocked on Cancel.</summary>
+        public void UnlockAmountAcrossZones(string itemContentId, int amount)
+        {
+            int remaining = amount;
+            foreach (EntityId zoneId in GetZonesWithLockedAmount(itemContentId).ToList())
+            {
+                if (remaining <= 0)
+                {
+                    break;
+                }
+
+                int lockedHere = GetLockedAmount(zoneId, itemContentId);
+                int toUnlock = Math.Min(remaining, lockedHere);
+                UnlockAmount(zoneId, itemContentId, toUnlock);
+                remaining -= toUnlock;
+            }
+        }
+
+        #endregion
 
         /// <summary>
         /// R22a: adds as much of amountRequested as piles, quarters and
@@ -1261,6 +1370,7 @@ namespace TheEmptying.Modules.Zones
                 writer.WriteString(kvp.Key);
                 writer.WriteBool(kvp.Value.StoreOnly);
                 writer.WriteBool(kvp.Value.DontStore);
+                writer.WriteInt(kvp.Value.LockedAmount);
             }
         }
 
@@ -1392,7 +1502,7 @@ namespace TheEmptying.Modules.Zones
             return oldStacks;
         }
 
-        /// <summary>R22a: SectionVersion &lt; 5 saves wrote a keep-on-hand override (now dropped) and Blocked (now Don't store) per item; SectionVersion &gt;= 5 writes Store only and Don't store directly.</summary>
+        /// <summary>R22a/R28: SectionVersion &lt; 5 saves wrote a keep-on-hand override (now dropped) and Blocked (now Don't store) per item; SectionVersion &gt;= 5 writes Store only and Don't store directly; SectionVersion &gt;= 7 also writes the locked amount (0 for an older save - nothing was ever locked before R28).</summary>
         private static void ReadStockpileItems(SaveReader reader, ZoneState zone, int savedVersion)
         {
             int itemCount = reader.ReadInt();
@@ -1412,8 +1522,9 @@ namespace TheEmptying.Modules.Zones
                 {
                     bool storeOnly = reader.ReadBool();
                     bool dontStore = reader.ReadBool();
+                    int lockedAmount = savedVersion >= 7 ? reader.ReadInt() : 0;
 
-                    zone.StockpileItems[itemId] = new StockpileItemEntry { StoreOnly = storeOnly, DontStore = dontStore };
+                    zone.StockpileItems[itemId] = new StockpileItemEntry { StoreOnly = storeOnly, DontStore = dontStore, LockedAmount = lockedAmount };
                 }
             }
         }

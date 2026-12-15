@@ -299,10 +299,12 @@ namespace TheEmptying.Presentation.Selection
         private VisualElement BuildStockpileItemRow(ZoneState zone, string itemId)
         {
             (int amount, bool storeOnly, bool dontStore) = _zonesModule.GetStockpileItemInfo(_id, itemId);
+            int locked = _zonesModule.GetLockedAmount(_id, itemId);
+            string lockedSuffix = locked > 0 ? $" (locked: {locked})" : string.Empty;
 
             var row = new VisualElement { style = { marginBottom = 8 } };
 
-            row.Add(new Label($"{DisplayNameForItem(itemId)}: {amount}")
+            row.Add(new Label($"{DisplayNameForItem(itemId)}: {amount}{lockedSuffix}")
             {
                 style = { color = new Color(0.85f, 0.85f, 0.85f), whiteSpace = WhiteSpace.Normal, marginBottom = 2 }
             });

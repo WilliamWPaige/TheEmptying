@@ -1,6 +1,7 @@
 using System;
 using TheEmptying.Core.Content;
 using TheEmptying.Modules.Buildings;
+using TheEmptying.Modules.Construction;
 using TheEmptying.Modules.Jobs;
 using TheEmptying.Modules.LooseItems;
 using TheEmptying.Modules.Map;
@@ -8,6 +9,7 @@ using TheEmptying.Modules.People;
 using TheEmptying.Modules.Ponds;
 using TheEmptying.Modules.Zones;
 using TheEmptying.Presentation;
+using TheEmptying.Presentation.Construction;
 using TheEmptying.Presentation.Content;
 using TheEmptying.Presentation.People;
 using TheEmptying.Presentation.World;
@@ -40,6 +42,7 @@ namespace TheEmptying.Presentation.Selection
         private ZonesModule _zonesModule;
         private PondsModule _pondsModule;
         private LooseItemsModule _looseItemsModule;
+        private ConstructionModule _constructionModule;
         private ContentDatabase _content;
         private FloatingOrigin _floatingOrigin;
         private StrategyCameraController _cameraController;
@@ -47,6 +50,7 @@ namespace TheEmptying.Presentation.Selection
         private BuildingPresenter _buildingPresenter;
         private ZonePresenter _zonePresenter;
         private StockpileStackPresenter _stockpileStackPresenter;
+        private ConstructionSitePresenter _constructionSitePresenter;
         private TemporaryChunkDecorations _decorations;
         private PondsPresenter _pondsPresenter;
         private LooseItemPresenter _looseItemPresenter;
@@ -84,6 +88,9 @@ namespace TheEmptying.Presentation.Selection
         /// <summary>R21: set by GameBootstrap right after both are built - a selected zone's info window Modify button comes here, to open the zoning menu pre-loaded with it.</summary>
         public Action<EntityId> OnModifyZoneRequested { get; set; }
 
+        /// <summary>R28: set by GameBootstrap right after both are built - while the build placement ghost is armed, world clicks place or are swallowed by it instead of selecting whatever's underneath.</summary>
+        public BuildPlacementController BuildPlacement { get; set; }
+
         public void Initialize(
             PeopleModule peopleModule,
             JobsModule jobsModule,
@@ -92,6 +99,7 @@ namespace TheEmptying.Presentation.Selection
             ZonesModule zonesModule,
             PondsModule pondsModule,
             LooseItemsModule looseItemsModule,
+            ConstructionModule constructionModule,
             ContentDatabase content,
             FloatingOrigin floatingOrigin,
             StrategyCameraController cameraController,
@@ -99,6 +107,7 @@ namespace TheEmptying.Presentation.Selection
             BuildingPresenter buildingPresenter,
             ZonePresenter zonePresenter,
             StockpileStackPresenter stockpileStackPresenter,
+            ConstructionSitePresenter constructionSitePresenter,
             TemporaryChunkDecorations decorations,
             PondsPresenter pondsPresenter,
             LooseItemPresenter looseItemPresenter,
@@ -113,6 +122,7 @@ namespace TheEmptying.Presentation.Selection
             _zonesModule = zonesModule;
             _pondsModule = pondsModule;
             _looseItemsModule = looseItemsModule;
+            _constructionModule = constructionModule;
             _content = content;
             _floatingOrigin = floatingOrigin;
             _cameraController = cameraController;
@@ -120,6 +130,7 @@ namespace TheEmptying.Presentation.Selection
             _buildingPresenter = buildingPresenter;
             _zonePresenter = zonePresenter;
             _stockpileStackPresenter = stockpileStackPresenter;
+            _constructionSitePresenter = constructionSitePresenter;
             _decorations = decorations;
             _pondsPresenter = pondsPresenter;
             _looseItemPresenter = looseItemPresenter;
@@ -132,7 +143,7 @@ namespace TheEmptying.Presentation.Selection
         }
 
         /// <summary>After a load, the simulation (and its modules) are new instances; the old selection no longer means anything.</summary>
-        public void Rebind(PeopleModule peopleModule, JobsModule jobsModule, MapModule mapModule, BuildingsModule buildingsModule, ZonesModule zonesModule, PondsModule pondsModule, LooseItemsModule looseItemsModule, ContentDatabase content)
+        public void Rebind(PeopleModule peopleModule, JobsModule jobsModule, MapModule mapModule, BuildingsModule buildingsModule, ZonesModule zonesModule, PondsModule pondsModule, LooseItemsModule looseItemsModule, ConstructionModule constructionModule, ContentDatabase content)
         {
             _peopleModule = peopleModule;
             _jobsModule = jobsModule;
@@ -141,6 +152,7 @@ namespace TheEmptying.Presentation.Selection
             _zonesModule = zonesModule;
             _pondsModule = pondsModule;
             _looseItemsModule = looseItemsModule;
+            _constructionModule = constructionModule;
             _content = content;
             ClearSelection();
         }
@@ -233,6 +245,11 @@ namespace TheEmptying.Presentation.Selection
                 return;
             }
 
+            if (BuildPlacement != null && BuildPlacement.IsArmed)
+            {
+                return;
+            }
+
             Vector2 mousePosition = Mouse.current.position.ReadValue();
             if (UiInputUtility.IsPointerOverUi(_uiRoot, mousePosition))
             {
@@ -273,6 +290,12 @@ namespace TheEmptying.Presentation.Selection
                 if (_buildingPresenter != null && _buildingPresenter.TryGetBuildingForInstance(hit.collider.gameObject, out EntityId buildingId))
                 {
                     Select(new BuildingSelectionTarget(_buildingsModule, _peopleModule, _content, buildingId));
+                    return;
+                }
+
+                if (_constructionSitePresenter != null && _constructionSitePresenter.TryGetSiteForInstance(hit.collider.gameObject, out EntityId siteId))
+                {
+                    Select(new ConstructionSiteSelectionTarget(_constructionModule, _peopleModule, _content, siteId, _showToast));
                     return;
                 }
 

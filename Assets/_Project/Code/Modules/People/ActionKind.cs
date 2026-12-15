@@ -33,6 +33,9 @@ namespace TheEmptying.Modules.People
         Sleeping,
 
         /// <summary>R26a: sleeping at home, inside the building - not drawn and holding no cell, so the door stays free the whole time (same convention as InsideBuilding). Duration is computed the same way as Sleeping, at the full (at-home) restore rate; unlike InsideBuilding, ends on its own (or early, on hunger or thirst reaching zero) and then waits for the door to be free before stepping back out through it.</summary>
-        SleepingInside
+        SleepingInside,
+
+        /// <summary>R28: working on a construction site - duration is one fixed Unskilled-equivalent work chunk, blended by Construction skill (DurationTicks, like Digging). Grants experience in SkillId; how much of the site's own work it's worth is applied on completion, not baked into the duration.</summary>
+        Build
     }
 }

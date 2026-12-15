@@ -154,7 +154,7 @@ namespace TheEmptying.Presentation.Jobs
             _listView = scrollView;
             _root.Add(scrollView);
 
-            foreach (JobKind job in new[] { JobKind.Scout, JobKind.Forager, JobKind.Hauler })
+            foreach (JobKind job in new[] { JobKind.Scout, JobKind.Forager, JobKind.Hauler, JobKind.Builder })
             {
                 _listView.Add(BuildJobRow(job));
 
@@ -212,7 +212,7 @@ namespace TheEmptying.Presentation.Jobs
         {
             string wageText = $"{_jobsModule.WageCopperPerDay:0.#} copper/day";
 
-            foreach (JobKind job in new[] { JobKind.Scout, JobKind.Forager, JobKind.Hauler })
+            foreach (JobKind job in new[] { JobKind.Scout, JobKind.Forager, JobKind.Hauler, JobKind.Builder })
             {
                 JobRowBinding binding = _jobRows[job];
                 int wanted = _jobsModule.GetWanted(job);
@@ -269,6 +269,13 @@ namespace TheEmptying.Presentation.Jobs
             row.Add(new Label($"{index + 1}. {DisplayNameForItem(itemId)}") { style = { color = Color.white, minWidth = 140 } });
             row.Add(new Button(() => _jobsModule.SetForagerRank(itemId, index)) { text = "^", style = { width = 22, height = 20 } });
             row.Add(new Button(() => _jobsModule.SetForagerRank(itemId, index + 2)) { text = "v", style = { width = 22, height = 20, marginLeft = 2 } });
+
+            var skipWrapper = new VisualElement { style = { flexDirection = FlexDirection.Row, alignItems = Align.Center, marginLeft = 10 } };
+            var skipToggle = new Toggle { value = _jobsModule.IsForagerSkipped(itemId), style = { marginRight = 4, marginLeft = 0 } };
+            skipToggle.RegisterValueChangedCallback(evt => _jobsModule.SetForagerSkip(itemId, evt.newValue));
+            skipWrapper.Add(skipToggle);
+            skipWrapper.Add(new Label("Skip") { style = { color = new Color(0.75f, 0.75f, 0.75f) } });
+            row.Add(skipWrapper);
 
             return row;
         }

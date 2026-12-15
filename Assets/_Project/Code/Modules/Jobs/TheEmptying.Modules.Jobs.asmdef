@@ -5,7 +5,8 @@
         "TheEmptying.Core",
         "TheEmptying.Modules.People",
         "TheEmptying.Modules.Resources",
-        "TheEmptying.Modules.Zones"
+        "TheEmptying.Modules.Zones",
+        "TheEmptying.Modules.Construction"
     ],
     "includePlatforms": [],
     "excludePlatforms": [],

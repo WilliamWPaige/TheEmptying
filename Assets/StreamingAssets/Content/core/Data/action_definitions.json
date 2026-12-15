@@ -40,6 +40,11 @@
             "id": "action.sleeping",
             "displayName": "Sleep",
             "description": "Sleeping, at home or on the ground, to restore energy."
+        },
+        {
+            "id": "action.build",
+            "displayName": "Build",
+            "description": "Working on a construction site, a fixed chunk of work at a time."
         }
     ]
 }

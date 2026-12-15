@@ -34,6 +34,12 @@ namespace TheEmptying.Modules.People
         Sleeping,
 
         /// <summary>R26: this person's own adventure ambition (or, with nobody else holding it, the one person quietly standing in for it) calls - walking outward from the keep in widening loops, finding resource types nobody's found yet, while not busy with their own needs. Ends once everything within range has been found.</summary>
-        Scouting
+        Scouting,
+
+        /// <summary>R28: a Builder's own job calls - walking to a free cell next to an assigned construction site and working on it, as long as that site has one.</summary>
+        Building,
+
+        /// <summary>R28: work, chosen while not hungry/thirsty, in preference to gathering (and compared against HaulingLooseItem/HaulingStockpileMove work, nearest first): walk to a stockpile holding locked stock a site still needs, take up to carry amount, then walk to a free cell next to that site and deliver it at once.</summary>
+        HaulingToConstructionSite
     }
 }

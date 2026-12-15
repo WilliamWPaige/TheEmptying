@@ -1,0 +1,6 @@
+{
+    "type": "module_manifest",
+    "items": [
+        { "id": "module.construction", "version": 1, "dependencies": ["module.people", "module.buildings", "module.zones", "module.loose_items", "module.resources", "module.map"], "enabled": true }
+    ]
+}

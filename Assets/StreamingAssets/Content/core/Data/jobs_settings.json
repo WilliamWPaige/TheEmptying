@@ -50,6 +50,16 @@
             "maximum": 100,
             "category": "Jobs",
             "description": "Placeholder (R27). How many Haulers the crown wants at the start of a new game."
+        },
+        {
+            "id": "setting.jobs.default_wanted_builder",
+            "label": "Default wanted: Builder",
+            "valueType": "Integer",
+            "default": 0,
+            "minimum": 0,
+            "maximum": 100,
+            "category": "Jobs",
+            "description": "Placeholder (R28). How many Builders the crown wants at the start of a new game."
         }
     ]
 }

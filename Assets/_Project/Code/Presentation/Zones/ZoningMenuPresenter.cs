@@ -167,6 +167,7 @@ namespace TheEmptying.Presentation.Zones
             WorldSelectionPresenter worldSelection,
             PeopleWindowPresenter peopleWindow,
             IModalWindow jobsWindow,
+            IModalWindow buildWindow,
             Action hideToast,
             Action<string> showToast,
             Action closeSmallPopups,
@@ -203,6 +204,7 @@ namespace TheEmptying.Presentation.Zones
             AddModalWindow(_worldSelection);
             AddModalWindow(_peopleWindow);
             AddModalWindow(_jobsWindow);
+            AddModalWindow(buildWindow);
 
             _brushPreview = new BrushPreviewVisual(transform);
             _paintVisual = new ZoneVisual(transform, Color.white, collidable: false);
