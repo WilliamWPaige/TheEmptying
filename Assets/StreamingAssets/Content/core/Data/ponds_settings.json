@@ -59,7 +59,7 @@
             "minimum": 1,
             "maximum": 1000,
             "category": "Ponds",
-            "description": "Placeholder. How many times more a pond's water costs to path through than normal ground - walkable, but avoided when a reasonable detour exists. Read by People, not by Ponds, the same way setting.time.real_seconds_per_day is read by People but owned by time_settings.json."
+            "description": "Placeholder. How many times more a pond's water costs to path through than normal ground - walkable, but avoided when a reasonable detour exists. Read by People, not by Ponds, the same way setting.time.speed_1x_game_minutes_per_real_second is read by People but owned by time_settings.json."
         },
         {
             "id": "setting.ponds.starting_pond_min_distance_meters",

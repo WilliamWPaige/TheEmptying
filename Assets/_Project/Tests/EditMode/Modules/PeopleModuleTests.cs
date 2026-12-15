@@ -2196,8 +2196,8 @@ namespace TheEmptying.Tests.EditMode.Modules
             people.TryGetPerson(personId, out PersonState person);
 
             double stuckSeconds = simulation.Settings.Get(PeopleModule.WalkStuckSecondsSettingId);
-            double realSecondsPerDay = simulation.Settings.Get("setting.time.real_seconds_per_day");
-            long ticksPerSecondAt1x = (long)Math.Round(CalendarConstants.TicksPerDay / realSecondsPerDay);
+            double gameMinutesPerRealSecondAt1x = simulation.Settings.Get("setting.time.speed_1x_game_minutes_per_real_second");
+            long ticksPerSecondAt1x = (long)Math.Round(gameMinutesPerRealSecondAt1x * CalendarConstants.TicksPerMinute);
             long thresholdTicks = Math.Max(1, (long)Math.Round(stuckSeconds * ticksPerSecondAt1x));
 
             long tick = simulation.Clock.CurrentTick;

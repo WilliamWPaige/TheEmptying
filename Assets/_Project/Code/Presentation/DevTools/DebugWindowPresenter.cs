@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using TheEmptying.Core.Scheduling;
 using TheEmptying.Presentation;
 using UnityEngine;
 using UnityEngine.UIElements;
@@ -28,6 +29,14 @@ namespace TheEmptying.Presentation.DevTools
             WarningsOnly
         }
 
+        /// <summary>R29: which of the three tabs is currently shown.</summary>
+        private enum DebugTab
+        {
+            Errors,
+            Cheats,
+            Performance
+        }
+
         /// <summary>One live row's control plus the UI element(s) its value is pushed into each frame - built once, never recreated just to show a new value.</summary>
         private sealed class CheatRowBinding
         {
@@ -50,8 +59,12 @@ namespace TheEmptying.Presentation.DevTools
         private VisualElement _windowRoot;
         private Button _errorsTabButton;
         private Button _cheatsTabButton;
+        private Button _performanceTabButton;
         private VisualElement _errorsPanel;
         private VisualElement _cheatsPanel;
+        private VisualElement _performancePanel;
+        private ScrollView _performanceList;
+        private PerformanceSnapshot _latestPerformanceSnapshot;
         private Button _filterAllButton;
         private Button _filterErrorsButton;
         private Button _filterWarningsButton;
@@ -69,7 +82,9 @@ namespace TheEmptying.Presentation.DevTools
 
         /// <summary>R9: whether this window was open, and on which tab, right before the Escape menu force-closed it - so ForceReopen can restore exactly that (or do nothing, if it wasn't open).</summary>
         private bool _wasOpenBeforeModalClose;
-        private bool _wasShowingErrorsTabBeforeModalClose;
+        private DebugTab _tabBeforeModalClose;
+
+        private DebugTab _activeTab;
 
         public bool IsOpen => _windowRoot != null && _windowRoot.style.display == DisplayStyle.Flex;
 
@@ -90,7 +105,7 @@ namespace TheEmptying.Presentation.DevTools
 
         private void Update()
         {
-            if (IsOpen && _cheatsPanel.style.display == DisplayStyle.Flex)
+            if (IsOpen && _activeTab == DebugTab.Cheats)
             {
                 RefreshCheatValuesInPlace();
             }
@@ -105,14 +120,14 @@ namespace TheEmptying.Presentation.DevTools
             }
             else
             {
-                Open(showErrorsTab: true);
+                Open(DebugTab.Errors);
             }
         }
 
         /// <summary>The HUD badge opens the window on the Errors tab; new errors never do this on their own.</summary>
         public void OpenOnErrorsTab()
         {
-            Open(showErrorsTab: true);
+            Open(DebugTab.Errors);
         }
 
         /// <summary>R9: the Escape menu is modal - it force-closes this window while open, remembering whether it was open (and which tab) so Close() can restore it.</summary>
@@ -124,7 +139,7 @@ namespace TheEmptying.Presentation.DevTools
                 return;
             }
 
-            _wasShowingErrorsTabBeforeModalClose = _errorsPanel.style.display == DisplayStyle.Flex;
+            _tabBeforeModalClose = _activeTab;
             Close();
         }
 
@@ -137,13 +152,13 @@ namespace TheEmptying.Presentation.DevTools
             }
 
             _wasOpenBeforeModalClose = false;
-            Open(_wasShowingErrorsTabBeforeModalClose);
+            Open(_tabBeforeModalClose);
         }
 
-        private void Open(bool showErrorsTab)
+        private void Open(DebugTab tab)
         {
             _windowRoot.style.display = DisplayStyle.Flex;
-            SwitchTab(showErrorsTab);
+            SwitchTab(tab);
         }
 
         private void Close()
@@ -194,8 +209,11 @@ namespace TheEmptying.Presentation.DevTools
             _windowRoot = _uiRoot.Q<VisualElement>("debug-window-root");
             _errorsTabButton = _uiRoot.Q<Button>("debug-tab-errors-button");
             _cheatsTabButton = _uiRoot.Q<Button>("debug-tab-cheats-button");
+            _performanceTabButton = _uiRoot.Q<Button>("debug-tab-performance-button");
             _errorsPanel = _uiRoot.Q<VisualElement>("debug-errors-panel");
             _cheatsPanel = _uiRoot.Q<VisualElement>("debug-cheats-panel");
+            _performancePanel = _uiRoot.Q<VisualElement>("debug-performance-panel");
+            _performanceList = _uiRoot.Q<ScrollView>("debug-performance-list");
             _filterAllButton = _uiRoot.Q<Button>("debug-errors-filter-all");
             _filterErrorsButton = _uiRoot.Q<Button>("debug-errors-filter-errors");
             _filterWarningsButton = _uiRoot.Q<Button>("debug-errors-filter-warnings");
@@ -207,8 +225,9 @@ namespace TheEmptying.Presentation.DevTools
             _cheatsSearchField = _uiRoot.Q<TextField>("debug-cheats-search");
             _cheatsSearchField.RegisterValueChangedCallback(_ => ApplyCheatsSearchFilter());
 
-            _errorsTabButton.clicked += () => SwitchTab(true);
-            _cheatsTabButton.clicked += () => SwitchTab(false);
+            _errorsTabButton.clicked += () => SwitchTab(DebugTab.Errors);
+            _cheatsTabButton.clicked += () => SwitchTab(DebugTab.Cheats);
+            _performanceTabButton.clicked += () => SwitchTab(DebugTab.Performance);
 
             _filterAllButton.clicked += () => SetFilter(ErrorFilter.All);
             _filterErrorsButton.clicked += () => SetFilter(ErrorFilter.ErrorsOnly);
@@ -221,23 +240,30 @@ namespace TheEmptying.Presentation.DevTools
             _saveButton.clicked += SaveToFile;
 
             _windowRoot.style.display = DisplayStyle.None;
-            SwitchTab(true);
+            SwitchTab(DebugTab.Errors);
         }
 
-        private void SwitchTab(bool showErrors)
+        private void SwitchTab(DebugTab tab)
         {
-            _errorsPanel.style.display = showErrors ? DisplayStyle.Flex : DisplayStyle.None;
-            _cheatsPanel.style.display = showErrors ? DisplayStyle.None : DisplayStyle.Flex;
-            _errorsTabButton.EnableInClassList("debug-tab-button-active", showErrors);
-            _cheatsTabButton.EnableInClassList("debug-tab-button-active", !showErrors);
+            _activeTab = tab;
+            _errorsPanel.style.display = tab == DebugTab.Errors ? DisplayStyle.Flex : DisplayStyle.None;
+            _cheatsPanel.style.display = tab == DebugTab.Cheats ? DisplayStyle.Flex : DisplayStyle.None;
+            _performancePanel.style.display = tab == DebugTab.Performance ? DisplayStyle.Flex : DisplayStyle.None;
+            _errorsTabButton.EnableInClassList("debug-tab-button-active", tab == DebugTab.Errors);
+            _cheatsTabButton.EnableInClassList("debug-tab-button-active", tab == DebugTab.Cheats);
+            _performanceTabButton.EnableInClassList("debug-tab-button-active", tab == DebugTab.Performance);
 
-            if (showErrors)
+            if (tab == DebugTab.Errors)
             {
                 RefreshErrorsList();
             }
-            else
+            else if (tab == DebugTab.Cheats)
             {
                 RefreshCheatValuesInPlace();
+            }
+            else
+            {
+                RenderPerformance();
             }
         }
 
@@ -556,6 +582,50 @@ namespace TheEmptying.Presentation.DevTools
             var resetButton = new Button(control.OnReset) { text = "Reset" };
             resetButton.AddToClassList("debug-cheat-reset-button");
             row.Add(resetButton);
+        }
+
+        #endregion
+
+        #region Performance tab
+
+        /// <summary>R29: fed by GameBootstrap about once a real second. Stored so the tab shows the latest figures the moment it's switched to, even if nothing has refreshed since.</summary>
+        public void UpdatePerformance(PerformanceSnapshot snapshot)
+        {
+            _latestPerformanceSnapshot = snapshot;
+            if (IsOpen && _activeTab == DebugTab.Performance)
+            {
+                RenderPerformance();
+            }
+        }
+
+        private void RenderPerformance()
+        {
+            if (_performanceList == null)
+            {
+                return;
+            }
+
+            _performanceList.Clear();
+
+            PerformanceSnapshot snapshot = _latestPerformanceSnapshot;
+            if (snapshot == null)
+            {
+                _performanceList.Add(new Label("(no data yet)"));
+                return;
+            }
+
+            _performanceList.Add(new Label($"Ticks/real second: {snapshot.ActualTicksPerRealSecond:0.0} actual / {snapshot.TargetTicksPerRealSecond:0.0} target"));
+            _performanceList.Add(new Label($"Game minutes/real second: {snapshot.ActualGameMinutesPerRealSecond:0.0} actual / {snapshot.TargetGameMinutesPerRealSecond:0.0} target"));
+            _performanceList.Add(new Label($"Tick time: {snapshot.AverageTickMilliseconds:0.000} ms average, {snapshot.SlowestTickMilliseconds:0.000} ms slowest"));
+
+            var systemsTitle = new Label("Systems (slowest first)");
+            systemsTitle.AddToClassList("debug-cheat-section-title");
+            _performanceList.Add(systemsTitle);
+
+            foreach (SystemTiming timing in snapshot.SystemTimings)
+            {
+                _performanceList.Add(new Label($"{timing.SystemId}: {timing.TotalMilliseconds:0.000} ms ({timing.RunCount} runs)"));
+            }
         }
 
         #endregion

@@ -156,11 +156,11 @@ namespace TheEmptying.Modules.People
         /// <summary>R17: the "Make everyone thirsty" cheat sets every thirst meter to this value (TEMPORARY placeholder).</summary>
         public const string MakeEveryoneThirstyMeterSettingId = "setting.people.make_everyone_thirsty_meter";
 
-        /// <summary>R17: owned by ponds_settings.json, not by the Ponds module - People reads it for pathfinding cost, the same way it reads setting.time.real_seconds_per_day.</summary>
+        /// <summary>R17: owned by ponds_settings.json, not by the Ponds module - People reads it for pathfinding cost.</summary>
         public const string PondPathCostMultiplierSettingId = "setting.ponds.path_cost_multiplier";
 
-        /// <summary>Owned by time_settings.json, not by any module - the same real-time-to-tick conversion the presentation layer's tick rate uses.</summary>
-        private const string RealSecondsPerDaySettingId = "setting.time.real_seconds_per_day";
+        /// <summary>R29: owned by time_settings.json, not by any module - every "real seconds at 1x" placeholder in this module converts to ticks through this, the same 1x speed the presentation layer's tick rate uses.</summary>
+        private const string Speed1GameMinutesPerRealSecondSettingId = "setting.time.speed_1x_game_minutes_per_real_second";
 
         private const string RollsStreamName = "people.rolls";
         private const string ActionsStreamName = "people.actions";
@@ -1183,26 +1183,25 @@ namespace TheEmptying.Modules.People
             return _pondsModule.TryGetPondAt(cell, out PondState _) ? _settings.Get(PondPathCostMultiplierSettingId) : 1.0;
         }
 
+        /// <summary>R29: the 1x speed setting converted into ticks per real second - the shared basis every "real seconds at 1x" placeholder in this module converts through.</summary>
+        private double TicksPerSecondAt1x()
+        {
+            double gameMinutesPerRealSecondAt1x = _settings.Get(Speed1GameMinutesPerRealSecondSettingId);
+            return gameMinutesPerRealSecondAt1x > 0 ? gameMinutesPerRealSecondAt1x * CalendarConstants.TicksPerMinute : 0;
+        }
+
         /// <summary>How many meters a Walk action covers in one tick at 1x - a tick is always the same slice of in-game time, so running more ticks per real second (2x, 3x) is the entire "scaled by game speed" effect; this value itself never changes with speed.</summary>
         private double ComputeMetersPerTick()
         {
             double walkSpeedMps = _settings.Get(WalkSpeedMpsSettingId);
-            double realSecondsPerDay = _settings.Get(RealSecondsPerDaySettingId);
-            if (realSecondsPerDay <= 0)
-            {
-                return 0;
-            }
-
-            double secondsPerTickAt1x = realSecondsPerDay / CalendarConstants.TicksPerDay;
-            return walkSpeedMps * secondsPerTickAt1x;
+            double ticksPerSecondAt1x = TicksPerSecondAt1x();
+            return ticksPerSecondAt1x > 0 ? walkSpeedMps / ticksPerSecondAt1x : 0;
         }
 
         /// <summary>R27a: converts a "real seconds at 1x" placeholder (the same convention as every other wait duration in this module) into a tick count, for the stuck-walk watchdog and the "List stuck people" cheat.</summary>
         private long RealSecondsToTicksAt1x(double seconds)
         {
-            double realSecondsPerDay = _settings.Get(RealSecondsPerDaySettingId);
-            double ticksPerSecondAt1x = realSecondsPerDay > 0 ? CalendarConstants.TicksPerDay / realSecondsPerDay : 0;
-            return Math.Max(1, (long)Math.Round(seconds * ticksPerSecondAt1x));
+            return Math.Max(1, (long)Math.Round(seconds * TicksPerSecondAt1x()));
         }
 
         private void UpdateActions(long tick)
@@ -1270,11 +1269,9 @@ namespace TheEmptying.Modules.People
             SimRandom random = _randomService.GetStream(ActionsStreamName);
             double minSeconds = _settings.Get(KeepExitIntervalMinSecondsSettingId);
             double maxSeconds = _settings.Get(KeepExitIntervalMaxSecondsSettingId);
-            double realSecondsPerDay = _settings.Get(RealSecondsPerDaySettingId);
 
             double intervalSeconds = maxSeconds <= minSeconds ? minSeconds : minSeconds + random.NextFloat() * (maxSeconds - minSeconds);
-            double ticksPerSecondAt1x = realSecondsPerDay > 0 ? CalendarConstants.TicksPerDay / realSecondsPerDay : 0;
-            long intervalTicks = Math.Max(1, (long)Math.Round(intervalSeconds * ticksPerSecondAt1x));
+            long intervalTicks = Math.Max(1, (long)Math.Round(intervalSeconds * TicksPerSecondAt1x()));
 
             _nextExitTick = tick + intervalTicks;
         }
@@ -1508,11 +1505,9 @@ namespace TheEmptying.Modules.People
             SimRandom random = _randomService.GetStream(ActionsStreamName);
             double minSeconds = _settings.Get(minSecondsSettingId);
             double maxSeconds = _settings.Get(maxSecondsSettingId);
-            double realSecondsPerDay = _settings.Get(RealSecondsPerDaySettingId);
 
             double waitSeconds = maxSeconds <= minSeconds ? minSeconds : minSeconds + random.NextFloat() * (maxSeconds - minSeconds);
-            double ticksPerSecondAt1x = realSecondsPerDay > 0 ? CalendarConstants.TicksPerDay / realSecondsPerDay : 0;
-            long durationTicks = Math.Max(1, (long)Math.Round(waitSeconds * ticksPerSecondAt1x));
+            long durationTicks = Math.Max(1, (long)Math.Round(waitSeconds * TicksPerSecondAt1x()));
 
             person.CurrentAction = new PersonAction
             {

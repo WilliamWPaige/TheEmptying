@@ -4,6 +4,7 @@
         <ui:VisualElement name="debug-window-tabs" class="debug-window-tabs">
             <ui:Button name="debug-tab-errors-button" text="Errors" class="debug-tab-button" />
             <ui:Button name="debug-tab-cheats-button" text="Cheats" class="debug-tab-button" />
+            <ui:Button name="debug-tab-performance-button" text="Performance" class="debug-tab-button" />
         </ui:VisualElement>
         <ui:VisualElement name="debug-errors-panel" class="debug-panel">
             <ui:VisualElement name="debug-errors-toolbar" class="debug-toolbar">
@@ -19,6 +20,9 @@
         <ui:VisualElement name="debug-cheats-panel" class="debug-panel">
             <ui:TextField name="debug-cheats-search" class="debug-cheats-search" />
             <ui:ScrollView name="debug-cheats-list" class="debug-list" />
+        </ui:VisualElement>
+        <ui:VisualElement name="debug-performance-panel" class="debug-panel">
+            <ui:ScrollView name="debug-performance-list" class="debug-list" />
         </ui:VisualElement>
     </ui:VisualElement>
 </ui:UXML>

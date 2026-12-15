@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.Linq;
 
 namespace TheEmptying.Core.Scheduling
@@ -19,8 +20,16 @@ namespace TheEmptying.Core.Scheduling
             public int Order;
         }
 
+        /// <summary>R29: accumulated real time a system has spent in Update, for the debug window's Performance tab. Mutable by design - looked up and updated in place every call, never read by simulation logic.</summary>
+        private sealed class SystemTimingAccumulator
+        {
+            public long ElapsedStopwatchTicks;
+            public int RunCount;
+        }
+
         private readonly List<Entry> _entries = new List<Entry>();
         private readonly HashSet<string> _registeredIds = new HashSet<string>();
+        private readonly Dictionary<string, SystemTimingAccumulator> _timings = new Dictionary<string, SystemTimingAccumulator>(StringComparer.Ordinal);
         private List<Entry> _sortedEntries = new List<Entry>();
         private bool _dirty;
 
@@ -73,9 +82,43 @@ namespace TheEmptying.Core.Scheduling
                 Entry entry = _sortedEntries[i];
                 if ((tick - entry.Offset) % entry.Interval == 0)
                 {
+                    long startTimestamp = Stopwatch.GetTimestamp();
                     entry.System.Update(tick);
+                    RecordTiming(entry.System.Id, Stopwatch.GetTimestamp() - startTimestamp);
                 }
             }
+        }
+
+        private void RecordTiming(string systemId, long elapsedStopwatchTicks)
+        {
+            if (!_timings.TryGetValue(systemId, out SystemTimingAccumulator accumulator))
+            {
+                accumulator = new SystemTimingAccumulator();
+                _timings[systemId] = accumulator;
+            }
+
+            accumulator.ElapsedStopwatchTicks += elapsedStopwatchTicks;
+            accumulator.RunCount++;
+        }
+
+        /// <summary>R29: accumulated per-system time since the last ResetTimings, slowest first. Diagnostics only - never read by simulation logic.</summary>
+        public List<SystemTiming> SnapshotTimings()
+        {
+            var result = new List<SystemTiming>(_timings.Count);
+            foreach (KeyValuePair<string, SystemTimingAccumulator> pair in _timings)
+            {
+                double milliseconds = pair.Value.ElapsedStopwatchTicks * 1000.0 / Stopwatch.Frequency;
+                result.Add(new SystemTiming(pair.Key, milliseconds, pair.Value.RunCount));
+            }
+
+            result.Sort((a, b) => b.TotalMilliseconds.CompareTo(a.TotalMilliseconds));
+            return result;
+        }
+
+        /// <summary>R29: clears accumulated per-system timings so the next snapshot covers only time since this call.</summary>
+        public void ResetTimings()
+        {
+            _timings.Clear();
         }
 
         private void EnsureSorted()

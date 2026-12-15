@@ -38,6 +38,7 @@ using UnityEngine;
 using UnityEngine.InputSystem;
 using UnityEngine.UIElements;
 using EntityId = TheEmptying.Core.Entities.EntityId;
+using Stopwatch = System.Diagnostics.Stopwatch;
 
 namespace TheEmptying.Presentation
 {
@@ -51,13 +52,16 @@ namespace TheEmptying.Presentation
     public sealed class GameBootstrap : MonoBehaviour, IPresentationCommands, ILogSink
     {
         private const ulong FixedWorldSeed = 1;
-        private const string RealSecondsPerDaySettingId = "setting.time.real_seconds_per_day";
-        private const int MaxTicksPerFrame = 200;
+        private const string Speed1GameMinutesPerRealSecondSettingId = "setting.time.speed_1x_game_minutes_per_real_second";
+        private const string Speed2GameMinutesPerRealSecondSettingId = "setting.time.speed_2x_game_minutes_per_real_second";
+        private const string Speed3GameMinutesPerRealSecondSettingId = "setting.time.speed_3x_game_minutes_per_real_second";
+        private const string FrameTimeBudgetMsSettingId = "setting.time.frame_time_budget_ms";
 
         private Simulation _simulation;
         private double _accumulatedRealSeconds;
         private SimSpeed _speed = SimSpeed.Normal;
         private bool _paused;
+        private readonly PerformanceTracker _performanceTracker = new PerformanceTracker();
 
         /// <summary>
         /// For tests only: multiplies the real time fed into the tick accumulator, so a long
@@ -322,21 +326,57 @@ namespace TheEmptying.Presentation
                 return;
             }
 
-            _accumulatedRealSeconds += Time.unscaledDeltaTime * _testTimeMultiplier;
-            double realSecondsPerDay = _simulation.Settings.Get(RealSecondsPerDaySettingId);
-            double ticksPerRealSecond = TickRateCalculator.TicksPerRealSecond(realSecondsPerDay, _speed);
-            int ticksToRun = TickRateCalculator.TicksToRun(_accumulatedRealSeconds, ticksPerRealSecond, MaxTicksPerFrame, out double leftover);
-            _accumulatedRealSeconds = leftover;
+            double frameRealSeconds = Time.unscaledDeltaTime * _testTimeMultiplier;
+            _accumulatedRealSeconds += frameRealSeconds;
+            double ticksPerRealSecond = TickRateCalculator.TicksPerRealSecond(CurrentSpeedGameMinutesPerRealSecond());
+            int ticksDue = TickRateCalculator.TicksToRun(_accumulatedRealSeconds, ticksPerRealSecond, out double leftoverIfAllRun);
 
-            for (int i = 0; i < ticksToRun; i++)
+            double frameBudgetMs = _simulation.Settings.Get(FrameTimeBudgetMsSettingId);
+            var stopwatch = Stopwatch.StartNew();
+            int ticksRun = 0;
+            double slowestTickMs = 0;
+            while (ticksRun < ticksDue)
             {
+                double beforeMs = stopwatch.Elapsed.TotalMilliseconds;
                 _simulation.Step();
+                ticksRun++;
+                double tickMs = stopwatch.Elapsed.TotalMilliseconds - beforeMs;
+                if (tickMs > slowestTickMs)
+                {
+                    slowestTickMs = tickMs;
+                }
+
+                if (stopwatch.Elapsed.TotalMilliseconds >= frameBudgetMs)
+                {
+                    break;
+                }
             }
 
-            if (ticksToRun > 0)
+            _accumulatedRealSeconds = TickRateCalculator.ResolveLeftover(leftoverIfAllRun, ticksDue, ticksRun);
+
+            var frameSample = new PerformanceFrameSample(ticksRun, stopwatch.Elapsed.TotalMilliseconds, slowestTickMs);
+            _performanceTracker.RecordFrame(frameSample, frameRealSeconds);
+            if (_performanceTracker.TryRefresh(ticksPerRealSecond, _simulation.Scheduler, out PerformanceSnapshot snapshot))
+            {
+                _debugWindow?.UpdatePerformance(snapshot);
+            }
+
+            if (ticksRun > 0)
             {
                 RefreshHud();
             }
+        }
+
+        /// <summary>R29: 1x/2x/3x are each their own "game minutes per real second" setting now, not a shared real-seconds-per-day value scaled by a multiplier.</summary>
+        private double CurrentSpeedGameMinutesPerRealSecond()
+        {
+            return _speed switch
+            {
+                SimSpeed.Normal => _simulation.Settings.Get(Speed1GameMinutesPerRealSecondSettingId),
+                SimSpeed.Fast => _simulation.Settings.Get(Speed2GameMinutesPerRealSecondSettingId),
+                SimSpeed.Fastest => _simulation.Settings.Get(Speed3GameMinutesPerRealSecondSettingId),
+                _ => 0
+            };
         }
 
         /// <summary>
@@ -1467,6 +1507,26 @@ namespace TheEmptying.Presentation
             _overlaysMenu?.Close();
         }
 
+        /// <summary>R29: "3x", or "3x (running at 2.4x)" once the frame time budget has been dropping ticks - 2.4 is this speed's own number (3) scaled by how much of its target rate actually ran, over the last ~1 real second.</summary>
+        private string FormatSpeedLabel()
+        {
+            int chosenSpeed = (int)_speed;
+            PerformanceSnapshot snapshot = _performanceTracker.LastSnapshot;
+            if (snapshot == null || snapshot.TargetTicksPerRealSecond <= 0)
+            {
+                return $"{chosenSpeed}x";
+            }
+
+            double ratio = snapshot.ActualTicksPerRealSecond / snapshot.TargetTicksPerRealSecond;
+            if (ratio >= 0.995)
+            {
+                return $"{chosenSpeed}x";
+            }
+
+            double effectiveSpeed = chosenSpeed * ratio;
+            return $"{chosenSpeed}x (running at {effectiveSpeed:0.0}x)";
+        }
+
         private void RefreshHud()
         {
             if (_dateLabel == null)
@@ -1476,7 +1536,7 @@ namespace TheEmptying.Presentation
 
             GameDate date = _simulation.Clock.CurrentDate;
             _dateLabel.text = $"{date}, {date.ToClockString(false)}";
-            _speedLabel.text = _paused ? "Paused" : $"{(int)_speed}x";
+            _speedLabel.text = _paused ? "Paused" : FormatSpeedLabel();
 
             if (_treasuryLabel != null && _peopleModule != null)
             {
