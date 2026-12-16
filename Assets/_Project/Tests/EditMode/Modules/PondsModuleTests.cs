@@ -100,10 +100,7 @@ namespace TheEmptying.Tests.EditMode.Modules
             using var core = new TempCoreContentCopy();
             (Simulation simulation, MapModule map, PondsModule ponds) = BuildNewGame(core);
 
-            var sites = BuiltInContentTypes.StartingSites(simulation.Content);
-            Assert.Greater(sites.Count, 0);
-            double siteX = map.WorldWidthMeters * sites[0].FractionX;
-            double siteZ = map.WorldDepthMeters * sites[0].FractionZ;
+            (double siteX, double siteZ) = map.ComputeSection1StartingPoint();
 
             double minDistance = simulation.Settings.Get(PondsModule.StartingPondMinDistanceMetersSettingId);
             double maxDistance = simulation.Settings.Get(PondsModule.StartingPondMaxDistanceMetersSettingId);

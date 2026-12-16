@@ -5,6 +5,7 @@
             <ui:Button name="debug-tab-errors-button" text="Errors" class="debug-tab-button" />
             <ui:Button name="debug-tab-cheats-button" text="Cheats" class="debug-tab-button" />
             <ui:Button name="debug-tab-performance-button" text="Performance" class="debug-tab-button" />
+            <ui:Button name="debug-tab-map-button" text="Map" class="debug-tab-button" />
         </ui:VisualElement>
         <ui:VisualElement name="debug-errors-panel" class="debug-panel">
             <ui:VisualElement name="debug-errors-toolbar" class="debug-toolbar">
@@ -23,6 +24,14 @@
         </ui:VisualElement>
         <ui:VisualElement name="debug-performance-panel" class="debug-panel">
             <ui:ScrollView name="debug-performance-list" class="debug-list" />
+        </ui:VisualElement>
+        <ui:VisualElement name="debug-map-panel" class="debug-panel">
+            <ui:VisualElement name="debug-map-image" class="debug-map-image" />
+            <ui:Label name="debug-map-seed-label" class="debug-map-seed-label" />
+            <ui:VisualElement name="debug-map-toolbar" class="debug-toolbar">
+                <ui:Button name="debug-map-preview-seed-button" text="Preview another seed" class="debug-toolbar-button" />
+                <ui:Button name="debug-map-back-to-game-seed-button" text="Back to game's seed" class="debug-toolbar-button" />
+            </ui:VisualElement>
         </ui:VisualElement>
     </ui:VisualElement>
 </ui:UXML>

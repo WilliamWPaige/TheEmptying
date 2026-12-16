@@ -51,7 +51,6 @@ namespace TheEmptying.Modules.Ponds
         private EntityRegistry _entities;
         private SettingsRegistry _settings;
         private RandomService _randomService;
-        private ContentDatabase _content;
         private EntityTable<PondState> _ponds;
 
         public PondsModule(MapModule mapModule)
@@ -80,7 +79,6 @@ namespace TheEmptying.Modules.Ponds
             _entities = context.Entities;
             _settings = context.Settings;
             _randomService = context.RandomService;
-            _content = context.Content;
             _ponds = new EntityTable<PondState>(_entities);
 
             context.RegisterSystem(new PondRefillSystem(this), interval: CalendarConstants.TicksPerHour, offset: 0, order: 0);
@@ -204,15 +202,7 @@ namespace TheEmptying.Modules.Ponds
 
         private void CreateGuaranteedStartingPond()
         {
-            List<StartingSiteDefinition> sites = BuiltInContentTypes.StartingSites(_content);
-            if (sites.Count == 0)
-            {
-                return;
-            }
-
-            StartingSiteDefinition site = sites[0];
-            double siteX = _mapModule.WorldWidthMeters * site.FractionX;
-            double siteZ = _mapModule.WorldDepthMeters * site.FractionZ;
+            (double siteX, double siteZ) = _mapModule.ComputeSection1StartingPoint();
 
             SimRandom random = _randomService.GetStream(GuaranteedPondStreamName);
             double minDistance = _settings.Get(StartingPondMinDistanceMetersSettingId);
@@ -289,7 +279,7 @@ namespace TheEmptying.Modules.Ponds
                     double centerX = originX + radius + random.NextFloat() * span;
                     double centerZ = originZ + radius + random.NextFloat() * span;
 
-                    if (OverlapsAny(centerX, centerZ, radius, existing))
+                    if (OverlapsAny(centerX, centerZ, radius, existing) || OverlapsBorder(centerX, centerZ, radius))
                     {
                         continue;
                     }
@@ -302,6 +292,16 @@ namespace TheEmptying.Modules.Ponds
             }
 
             return created;
+        }
+
+        /// <summary>R30: no pond ever spawns on a border cell - checked at the center and at the four cardinal edges of its circle, enough for a placeholder, flat-ground system.</summary>
+        private bool OverlapsBorder(double centerX, double centerZ, double radius)
+        {
+            return _mapModule.IsBorderCell(_mapModule.WorldToCell(centerX, centerZ)) ||
+                   _mapModule.IsBorderCell(_mapModule.WorldToCell(centerX - radius, centerZ)) ||
+                   _mapModule.IsBorderCell(_mapModule.WorldToCell(centerX + radius, centerZ)) ||
+                   _mapModule.IsBorderCell(_mapModule.WorldToCell(centerX, centerZ - radius)) ||
+                   _mapModule.IsBorderCell(_mapModule.WorldToCell(centerX, centerZ + radius));
         }
 
         private static bool OverlapsAny(double centerX, double centerZ, double radius, List<PondState> existing)

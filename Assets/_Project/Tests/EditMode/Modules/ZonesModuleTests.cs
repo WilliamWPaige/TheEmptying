@@ -405,8 +405,7 @@ namespace TheEmptying.Tests.EditMode.Modules
             using var core = new TempCoreContentCopy();
             (_, MapModule map, BuildingsModule buildings, _, ZonesModule zones) = BuildNewGame(core);
 
-            double centerX = map.WorldWidthMeters * 0.5;
-            double centerZ = map.WorldDepthMeters * 0.5;
+            (double centerX, double centerZ) = map.ComputeSection1StartingPoint();
             buildings.PlaceBuilding(BuildingsModule.KeepContentId, centerX, centerZ, 12, 12);
 
             CellCoord insideKeep = map.WorldToCell(centerX, centerZ);

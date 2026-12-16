@@ -91,8 +91,7 @@ namespace TheEmptying.Tests.EditMode.Modules
             using var core = new TempCoreContentCopy();
             (_, MapModule map, _, _, ZonesModule zones, LooseItemsModule looseItems) = BuildNewGame(core);
 
-            double centerX = map.WorldWidthMeters * 0.5;
-            double centerZ = map.WorldDepthMeters * 0.5;
+            (double centerX, double centerZ) = map.ComputeSection1StartingPoint();
             CellCoord center = map.WorldToCell(centerX, centerZ);
 
             var stockpileCells = new System.Collections.Generic.HashSet<CellCoord>();
@@ -127,8 +126,7 @@ namespace TheEmptying.Tests.EditMode.Modules
             Assert.IsTrue(looseItems.TryGetItem(grubId, out LooseItemState grubState));
             Assert.AreNotEqual(pondCenterCell, grubState.Cell, "A dropped pile must never land in pond water.");
 
-            double keepCenterX = map.WorldWidthMeters * 0.5;
-            double keepCenterZ = map.WorldDepthMeters * 0.5;
+            (double keepCenterX, double keepCenterZ) = map.ComputeSection1StartingPoint();
             buildings.PlaceBuilding(BuildingsModule.KeepContentId, keepCenterX, keepCenterZ, 12, 12);
             CellCoord insideKeep = map.WorldToCell(keepCenterX, keepCenterZ);
             EntityId stickId = looseItems.DropItem("item.stick", 2, insideKeep);

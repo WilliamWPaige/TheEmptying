@@ -183,8 +183,7 @@ namespace TheEmptying.Tests.EditMode.Modules
             var zones = (ZonesModule)modules.First(m => m is ZonesModule);
             var discovery = (DiscoveryModule)modules.First(m => m is DiscoveryModule);
 
-            double centerX = map.WorldWidthMeters * 0.5;
-            double centerZ = map.WorldDepthMeters * 0.5;
+            (double centerX, double centerZ) = map.ComputeSection1StartingPoint();
 
             Assert.IsFalse(discovery.IsDiscovered(DiscoveryModule.ZoneCategory, ZonesModule.StockpileTypeId));
 

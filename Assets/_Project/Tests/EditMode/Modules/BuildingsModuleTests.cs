@@ -39,8 +39,7 @@ namespace TheEmptying.Tests.EditMode.Modules
             using var core = new TempCoreContentCopy();
             (_, MapModule map, BuildingsModule buildings) = BuildNewGame(core);
 
-            double centerX = map.WorldWidthMeters * 0.5;
-            double centerZ = map.WorldDepthMeters * 0.5;
+            (double centerX, double centerZ) = map.ComputeSection1StartingPoint();
             EntityId id = buildings.PlaceBuilding(BuildingsModule.KeepContentId, centerX, centerZ, 12, 12);
 
             Assert.IsTrue(buildings.IsFounded);
@@ -67,7 +66,8 @@ namespace TheEmptying.Tests.EditMode.Modules
             using var core = new TempCoreContentCopy();
             (_, MapModule map, BuildingsModule buildings) = BuildNewGame(core);
 
-            EntityId id = buildings.PlaceBuilding(BuildingsModule.KeepContentId, map.WorldWidthMeters * 0.5, map.WorldDepthMeters * 0.5, 12, 12);
+            (double centerX, double centerZ) = map.ComputeSection1StartingPoint();
+            EntityId id = buildings.PlaceBuilding(BuildingsModule.KeepContentId, centerX, centerZ, 12, 12);
             buildings.TryGetBuilding(id, out BuildingState building);
 
             Assert.AreEqual(building.MinCell.Z, building.DoorCell.Z, "The door should be on the south (lowest Z) edge.");
@@ -80,7 +80,8 @@ namespace TheEmptying.Tests.EditMode.Modules
             using var core = new TempCoreContentCopy();
             (Simulation simulation, MapModule map, BuildingsModule buildings) = BuildNewGame(core);
 
-            EntityId id = buildings.PlaceBuilding(BuildingsModule.KeepContentId, map.WorldWidthMeters * 0.5, map.WorldDepthMeters * 0.5, 12, 12);
+            (double centerX, double centerZ) = map.ComputeSection1StartingPoint();
+            EntityId id = buildings.PlaceBuilding(BuildingsModule.KeepContentId, centerX, centerZ, 12, 12);
             buildings.TryGetBuilding(id, out BuildingState before);
 
             using var stream = new MemoryStream();

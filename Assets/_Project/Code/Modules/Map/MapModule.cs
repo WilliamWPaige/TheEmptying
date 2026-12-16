@@ -38,12 +38,29 @@ namespace TheEmptying.Modules.Map
         public const string StonesPerChunkSettingId = "setting.map.stones_per_chunk";
         public const string GrubMoundsPerChunkSettingId = "setting.map.grub_mounds_per_chunk";
 
+        public const string SectionCenterOffsetFractionSettingId = "setting.map.section_cross_center_offset_fraction";
+        public const string SectionArmBendCountSettingId = "setting.map.section_arm_bend_count";
+        public const string SectionArmWanderMetersSettingId = "setting.map.section_arm_wander_meters";
+        public const string BorderMountainsWidthMetersSettingId = "setting.map.border_mountains_width_meters";
+        public const string BorderRiverWidthMetersSettingId = "setting.map.border_river_width_meters";
+        public const string BorderBarrierWidthMetersSettingId = "setting.map.border_barrier_width_meters";
+        public const string BorderCliffWidthMetersSettingId = "setting.map.border_cliff_width_meters";
+
         private const int MaxPlacementAttempts = 50;
 
         private readonly Dictionary<ChunkCoord, ChunkData> _chunks = new Dictionary<ChunkCoord, ChunkData>();
 
         private SettingsRegistry _settings;
         private RandomService _randomService;
+
+        /// <summary>
+        /// R30: the four sections and their borders - built once, lazily,
+        /// from the world seed and the settings above (never saved cell by
+        /// cell; recomputing it after a load always gives the exact same
+        /// result since the seed and these startup-time settings are the
+        /// same). See SectionLayout.
+        /// </summary>
+        private SectionLayout _sectionLayout;
 
         public string Id => ModuleId;
         public int Version => 1;
@@ -58,6 +75,12 @@ namespace TheEmptying.Modules.Map
         public int ChunkCountX => (int)Math.Ceiling(WorldWidthMeters / ChunkSizeMeters);
         public int ChunkCountZ => (int)Math.Ceiling(WorldDepthMeters / ChunkSizeMeters);
 
+        /// <summary>R30: for the debug window's Map tab, which shows it next to the picture.</summary>
+        public ulong WorldSeed => _randomService.WorldSeed;
+
+        /// <summary>R30: the game's own section layout - built once from WorldSeed, then reused for the rest of the game.</summary>
+        public SectionLayout Layout => _sectionLayout ??= SectionLayout.Generate(_randomService.WorldSeed, ReadSectionLayoutSettings());
+
         public void Initialize(ModuleContext context)
         {
             _settings = context.Settings;
@@ -67,6 +90,58 @@ namespace TheEmptying.Modules.Map
         public void Shutdown()
         {
             _chunks.Clear();
+            _sectionLayout = null;
+        }
+
+        /// <summary>R30: every setting SectionLayout.Generate needs, read live - exposed so the debug window's "preview another seed" can build a layout for a different seed under the exact same settings, without touching the game's own.</summary>
+        public SectionLayoutSettings ReadSectionLayoutSettings()
+        {
+            return new SectionLayoutSettings(
+                WorldWidthMeters,
+                WorldDepthMeters,
+                _settings.Get(SectionCenterOffsetFractionSettingId),
+                (int)_settings.Get(SectionArmBendCountSettingId),
+                _settings.Get(SectionArmWanderMetersSettingId),
+                _settings.Get(BorderMountainsWidthMetersSettingId),
+                _settings.Get(BorderRiverWidthMetersSettingId),
+                _settings.Get(BorderBarrierWidthMetersSettingId),
+                _settings.Get(BorderCliffWidthMetersSettingId));
+        }
+
+        /// <summary>Which section or border band this cell (its center point) falls in.</summary>
+        public MapRegion RegionAt(CellCoord cell)
+        {
+            double cellSize = CellSizeMeters;
+            return Layout.RegionAt((cell.X + 0.5) * cellSize, (cell.Z + 0.5) * cellSize);
+        }
+
+        /// <summary>R30: impassable for walking and pathfinding (see IsCellFree) and never a spot for a resource, pond or anything else.</summary>
+        public bool IsBorderCell(CellCoord cell) => RegionAt(cell).IsBorder();
+
+        /// <summary>
+        /// R30: the deep point inside section 1 (bottom right) the new
+        /// game's starting site moves to - the midpoint between the
+        /// cross's center and section 1's own corner, nudged toward that
+        /// corner if the midpoint happens to land on a border band.
+        /// </summary>
+        public (double X, double Z) ComputeSection1StartingPoint()
+        {
+            SectionLayout layout = Layout;
+            double cornerX = WorldWidthMeters;
+            const double cornerZ = 0;
+
+            for (double t = 0.5; t <= 0.95; t += 0.02)
+            {
+                double x = layout.CenterX + (cornerX - layout.CenterX) * t;
+                double z = layout.CenterZ + (cornerZ - layout.CenterZ) * t;
+
+                if (layout.RegionAt(x, z) == MapRegion.Section1)
+                {
+                    return (x, z);
+                }
+            }
+
+            return (layout.CenterX + (cornerX - layout.CenterX) * 0.95, layout.CenterZ + (cornerZ - layout.CenterZ) * 0.95);
         }
 
         public CellCoord WorldToCell(double worldX, double worldZ)
@@ -100,9 +175,14 @@ namespace TheEmptying.Modules.Map
 
         public bool TryGetChunk(ChunkCoord coord, out ChunkData chunk) => _chunks.TryGetValue(coord, out chunk);
 
-        /// <summary>Whether a cell is free of any placement (tree, stone or grub mound) in its chunk - creating that chunk if it doesn't exist yet.</summary>
+        /// <summary>Whether a cell is free of any placement (tree, stone or grub mound) in its chunk and isn't a border cell - creating that chunk if it doesn't exist yet.</summary>
         public bool IsCellFree(CellCoord cell)
         {
+            if (IsBorderCell(cell))
+            {
+                return false;
+            }
+
             ChunkData chunk = GetOrCreateChunk(CellToChunk(cell));
 
             foreach (ChunkPlacement placement in chunk.Placements)
@@ -303,7 +383,7 @@ namespace TheEmptying.Modules.Map
             return placements;
         }
 
-        private static void PlaceKind(
+        private void PlaceKind(
             PlacementKind kind,
             int count,
             int footprintCells,
@@ -325,6 +405,14 @@ namespace TheEmptying.Modules.Map
                         continue;
                     }
 
+                    int worldCellX = coord.X * cellsPerSide + localX;
+                    int worldCellZ = coord.Z * cellsPerSide + localZ;
+
+                    if (OverlapsBorder(worldCellX, worldCellZ, footprintCells))
+                    {
+                        continue;
+                    }
+
                     for (int dx = 0; dx < footprintCells; dx++)
                     {
                         for (int dz = 0; dz < footprintCells; dz++)
@@ -333,12 +421,27 @@ namespace TheEmptying.Modules.Map
                         }
                     }
 
-                    int worldCellX = coord.X * cellsPerSide + localX;
-                    int worldCellZ = coord.Z * cellsPerSide + localZ;
                     placements.Add(new ChunkPlacement(kind, new CellCoord(worldCellX, worldCellZ)));
                     break;
                 }
             }
+        }
+
+        /// <summary>R30: whether any cell this footprint would cover (starting at this world cell) is a border cell - no resource ever spawns on one.</summary>
+        private bool OverlapsBorder(int worldCellX, int worldCellZ, int footprintCells)
+        {
+            for (int dx = 0; dx < footprintCells; dx++)
+            {
+                for (int dz = 0; dz < footprintCells; dz++)
+                {
+                    if (IsBorderCell(new CellCoord(worldCellX + dx, worldCellZ + dz)))
+                    {
+                        return true;
+                    }
+                }
+            }
+
+            return false;
         }
 
         private static bool Overlaps(int localX, int localZ, int footprintCells, HashSet<CellCoord> occupied)

@@ -78,11 +78,10 @@ namespace TheEmptying.Tests.EditMode.Modules
             return zones.CreateZone(zoneTypeId, zoneTypeId + " Zone", "#808080", RectCells(map, centerX, centerZ, sideA, sideB), ZonesModule.LayoutUniformId);
         }
 
-        /// <summary>Places the keep at the map center and spawns the starting group (Monarch and founders waiting inside, Commoners appearing outside) - the same sequence the founding popup's Yes triggers.</summary>
+        /// <summary>Places the keep at section 1's own deep point and spawns the starting group (Monarch and founders waiting inside, Commoners appearing outside) - the same sequence the founding popup's Yes triggers.</summary>
         private static EntityId FoundKingdom(MapModule map, BuildingsModule buildings, PeopleModule people)
         {
-            double centerX = map.WorldWidthMeters * 0.5;
-            double centerZ = map.WorldDepthMeters * 0.5;
+            (double centerX, double centerZ) = map.ComputeSection1StartingPoint();
             EntityId keepId = buildings.PlaceBuilding(BuildingsModule.KeepContentId, centerX, centerZ, 12, 12);
             people.SpawnFoundersInside(keepId);
             return keepId;
@@ -822,8 +821,7 @@ namespace TheEmptying.Tests.EditMode.Modules
             var zones = (ZonesModule)modules.First(m => m is ZonesModule);
             var people = (PeopleModule)modules.First(m => m is PeopleModule);
 
-            double centerX = map.WorldWidthMeters * 0.5;
-            double centerZ = map.WorldDepthMeters * 0.5;
+            (double centerX, double centerZ) = map.ComputeSection1StartingPoint();
             FoundKingdom(map, buildings, people);
 
             // So foraging-for-the-stockpile is actually chosen as work, not just eating at a mound when hungry.
@@ -890,8 +888,7 @@ namespace TheEmptying.Tests.EditMode.Modules
             var zones = (ZonesModule)modules.First(m => m is ZonesModule);
             var people = (PeopleModule)modules.First(m => m is PeopleModule);
 
-            double centerX = map.WorldWidthMeters * 0.5;
-            double centerZ = map.WorldDepthMeters * 0.5;
+            (double centerX, double centerZ) = map.ComputeSection1StartingPoint();
             FoundKingdom(map, buildings, people);
 
             // R23: several tiny (two-spot), close stockpiles - with no keep-on-hand limit (R22a removed it), only a small physical capacity still forces constant delivery and eating traffic through them.
@@ -938,8 +935,7 @@ namespace TheEmptying.Tests.EditMode.Modules
 
             FoundKingdom(map, buildings, people);
 
-            double centerX = map.WorldWidthMeters * 0.5;
-            double centerZ = map.WorldDepthMeters * 0.5;
+            (double centerX, double centerZ) = map.ComputeSection1StartingPoint();
             EntityId stockpileId = PlaceZone(zones, map, ZonesModule.StockpileTypeId, centerX + 15, centerZ, 8, 8);
             Assert.IsTrue(zones.TryGetZone(stockpileId, out ZoneState stockpile));
 
@@ -985,8 +981,7 @@ namespace TheEmptying.Tests.EditMode.Modules
 
             FoundKingdom(map, buildings, people);
 
-            double centerX = map.WorldWidthMeters * 0.5;
-            double centerZ = map.WorldDepthMeters * 0.5;
+            (double centerX, double centerZ) = map.ComputeSection1StartingPoint();
             // R22a: no keep-on-hand limit exists any more, so the zone is pre-filled to within 2 of its real capacity (16 spots x 100 each = 1600) to leave exactly the same amount of room the old limit used to.
             EntityId stockpileId = PlaceZone(zones, map, ZonesModule.StockpileTypeId, centerX + 20, centerZ, 8, 8);
             zones.TryAddItemToStockpile(stockpileId, "item.grub", 1598);
@@ -1064,8 +1059,7 @@ namespace TheEmptying.Tests.EditMode.Modules
 
             FoundKingdom(map, buildings, people);
 
-            double centerX = map.WorldWidthMeters * 0.5;
-            double centerZ = map.WorldDepthMeters * 0.5;
+            (double centerX, double centerZ) = map.ComputeSection1StartingPoint();
             EntityId stockpileId = PlaceZone(zones, map, ZonesModule.StockpileTypeId, centerX + 20, centerZ, 8, 8);
             Assert.IsTrue(zones.TryGetZone(stockpileId, out ZoneState stockpile));
 
@@ -1115,8 +1109,7 @@ namespace TheEmptying.Tests.EditMode.Modules
             EntityId keepId = FoundKingdom(map, buildings, people);
             Assert.IsTrue(buildings.TryGetBuilding(keepId, out BuildingState keep));
 
-            double centerX = map.WorldWidthMeters * 0.5;
-            double centerZ = map.WorldDepthMeters * 0.5;
+            (double centerX, double centerZ) = map.ComputeSection1StartingPoint();
             EntityId stockpileId = PlaceZone(zones, map, ZonesModule.StockpileTypeId, centerX + 20, centerZ, 8, 8);
 
             people.SetTreasuryTenthCopper(0);
@@ -1743,8 +1736,7 @@ namespace TheEmptying.Tests.EditMode.Modules
             var zones = (ZonesModule)modules.First(m => m is ZonesModule);
             var people = (PeopleModule)modules.First(m => m is PeopleModule);
 
-            double centerX = map.WorldWidthMeters * 0.5;
-            double centerZ = map.WorldDepthMeters * 0.5;
+            (double centerX, double centerZ) = map.ComputeSection1StartingPoint();
             EntityId keepId = buildings.PlaceBuilding(BuildingsModule.KeepContentId, centerX, centerZ, 12, 12);
             Assert.IsTrue(buildings.TryGetBuilding(keepId, out BuildingState keep));
 
@@ -1788,8 +1780,7 @@ namespace TheEmptying.Tests.EditMode.Modules
             var people = (PeopleModule)modules.First(m => m is PeopleModule);
             var resources = (ResourcesModule)modules.First(m => m is ResourcesModule);
 
-            double centerX = map.WorldWidthMeters * 0.5;
-            double centerZ = map.WorldDepthMeters * 0.5;
+            (double centerX, double centerZ) = map.ComputeSection1StartingPoint();
             FoundKingdom(map, buildings, people);
 
             CellCoord? stoneCell = null;
@@ -1853,7 +1844,8 @@ namespace TheEmptying.Tests.EditMode.Modules
             jobs.SetWanted(JobKind.Scout, 0);
 
             FoundKingdom(map, buildings, people);
-            PlaceZone(zones, map, ZonesModule.StockpileTypeId, map.WorldWidthMeters * 0.5 + 20, map.WorldDepthMeters * 0.5, 10, 10);
+            (double homeX, double homeZ) = map.ComputeSection1StartingPoint();
+            PlaceZone(zones, map, ZonesModule.StockpileTypeId, homeX + 20, homeZ, 10, 10);
 
             resources.TryRecordFind("item.grub", "Setup", 0);
 
@@ -2093,8 +2085,7 @@ namespace TheEmptying.Tests.EditMode.Modules
             var zones = (ZonesModule)modules.First(m => m is ZonesModule);
             var people = (PeopleModule)modules.First(m => m is PeopleModule);
 
-            double centerX = map.WorldWidthMeters * 0.5;
-            double centerZ = map.WorldDepthMeters * 0.5;
+            (double centerX, double centerZ) = map.ComputeSection1StartingPoint();
             EntityId keepId = buildings.PlaceBuilding(BuildingsModule.KeepContentId, centerX, centerZ, 12, 12);
             Assert.IsTrue(buildings.TryGetBuilding(keepId, out BuildingState keep));
 
@@ -2138,8 +2129,7 @@ namespace TheEmptying.Tests.EditMode.Modules
 
             FoundKingdom(map, buildings, people);
 
-            double centerX = map.WorldWidthMeters * 0.5;
-            double centerZ = map.WorldDepthMeters * 0.5;
+            (double centerX, double centerZ) = map.ComputeSection1StartingPoint();
             CellCoord nearCell = map.WorldToCell(centerX + 10, centerZ);
             EntityId looseItemId = looseItems.DropItem("item.grub", 3, nearCell);
             Assert.IsTrue(looseItems.TryGetItem(looseItemId, out LooseItemState looseItem));
@@ -2233,8 +2223,7 @@ namespace TheEmptying.Tests.EditMode.Modules
             var zones = (ZonesModule)modules.First(m => m is ZonesModule);
             var people = (PeopleModule)modules.First(m => m is PeopleModule);
 
-            double centerX = map.WorldWidthMeters * 0.5;
-            double centerZ = map.WorldDepthMeters * 0.5;
+            (double centerX, double centerZ) = map.ComputeSection1StartingPoint();
             FoundKingdom(map, buildings, people);
 
             foreach ((double offsetX, double offsetZ) in new[] { (15.0, 0.0), (-15.0, 0.0), (0.0, 15.0), (0.0, -15.0) })
@@ -2319,6 +2308,8 @@ namespace TheEmptying.Tests.EditMode.Modules
                     return;
                 }
             }
+
+            Assert.Fail("The person's action/goal never changed within the tick budget.");
         }
 
         /// <summary>Advances the simulation one tick at a time, up to a generous bound, until every one of the given people's current action Kind has moved away from startingKind - checking all of them together on every tick, for the same reason as RunUntilAllGoalsChange.</summary>
@@ -2344,6 +2335,8 @@ namespace TheEmptying.Tests.EditMode.Modules
                     return;
                 }
             }
+
+            Assert.Fail("Not everyone's action kind changed within the tick budget.");
         }
 
         /// <summary>Advances the simulation one tick at a time, up to a generous bound, until every one of the given people's Goal has moved away from startingGoal - checking all of them together on every tick, so none of them can run its whole round trip (and re-decide again) before the others are even checked.</summary>
@@ -2369,6 +2362,8 @@ namespace TheEmptying.Tests.EditMode.Modules
                     return;
                 }
             }
+
+            Assert.Fail("Not everyone's goal changed within the tick budget.");
         }
 
         /// <summary>Advances the simulation until the given person's sleep (ground Sleeping, or home SleepingInside) has completed and they've moved on to something else, up to maxTicks.</summary>
@@ -2383,6 +2378,8 @@ namespace TheEmptying.Tests.EditMode.Modules
 
                 simulation.Step();
             }
+
+            Assert.Fail("The person's sleep never completed within the tick budget.");
         }
 
         #endregion

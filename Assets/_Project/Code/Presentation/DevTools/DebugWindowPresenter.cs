@@ -3,7 +3,9 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using TheEmptying.Core.Scheduling;
+using TheEmptying.Modules.Map;
 using TheEmptying.Presentation;
+using TheEmptying.Presentation.World;
 using UnityEngine;
 using UnityEngine.UIElements;
 
@@ -29,12 +31,13 @@ namespace TheEmptying.Presentation.DevTools
             WarningsOnly
         }
 
-        /// <summary>R29: which of the three tabs is currently shown.</summary>
+        /// <summary>R30: which of the four tabs is currently shown.</summary>
         private enum DebugTab
         {
             Errors,
             Cheats,
-            Performance
+            Performance,
+            Map
         }
 
         /// <summary>One live row's control plus the UI element(s) its value is pushed into each frame - built once, never recreated just to show a new value.</summary>
@@ -60,11 +63,20 @@ namespace TheEmptying.Presentation.DevTools
         private Button _errorsTabButton;
         private Button _cheatsTabButton;
         private Button _performanceTabButton;
+        private Button _mapTabButton;
         private VisualElement _errorsPanel;
         private VisualElement _cheatsPanel;
         private VisualElement _performancePanel;
+        private VisualElement _mapPanel;
         private ScrollView _performanceList;
         private PerformanceSnapshot _latestPerformanceSnapshot;
+        private VisualElement _mapImage;
+        private Label _mapSeedLabel;
+        private Button _mapPreviewSeedButton;
+        private Button _mapBackToGameSeedButton;
+        private MapModule _mapModule;
+        private StrategyCameraController _cameraController;
+        private ulong? _previewSeed;
         private Button _filterAllButton;
         private Button _filterErrorsButton;
         private Button _filterWarningsButton;
@@ -88,14 +100,29 @@ namespace TheEmptying.Presentation.DevTools
 
         public bool IsOpen => _windowRoot != null && _windowRoot.style.display == DisplayStyle.Flex;
 
-        public void Initialize(VisualElement uiRoot, CheatMenuRegistry cheatMenu)
+        public void Initialize(VisualElement uiRoot, CheatMenuRegistry cheatMenu, MapModule mapModule, StrategyCameraController cameraController)
         {
             _uiRoot = uiRoot;
             _cheatMenu = cheatMenu;
+            _mapModule = mapModule;
+            _cameraController = cameraController;
             BuildUi();
             RebuildCheatsStructure();
 
             ErrorCatcher.Changed += OnErrorsChanged;
+        }
+
+        /// <summary>After a new game or a load, the simulation (and its MapModule) is a new instance; any seed preview is dropped so the Map tab never shows a stale picture.</summary>
+        public void Rebind(MapModule mapModule, StrategyCameraController cameraController)
+        {
+            _mapModule = mapModule;
+            _cameraController = cameraController;
+            _previewSeed = null;
+
+            if (IsOpen && _activeTab == DebugTab.Map)
+            {
+                RenderMapTab();
+            }
         }
 
         private void OnDestroy()
@@ -214,6 +241,12 @@ namespace TheEmptying.Presentation.DevTools
             _cheatsPanel = _uiRoot.Q<VisualElement>("debug-cheats-panel");
             _performancePanel = _uiRoot.Q<VisualElement>("debug-performance-panel");
             _performanceList = _uiRoot.Q<ScrollView>("debug-performance-list");
+            _mapTabButton = _uiRoot.Q<Button>("debug-tab-map-button");
+            _mapPanel = _uiRoot.Q<VisualElement>("debug-map-panel");
+            _mapImage = _uiRoot.Q<VisualElement>("debug-map-image");
+            _mapSeedLabel = _uiRoot.Q<Label>("debug-map-seed-label");
+            _mapPreviewSeedButton = _uiRoot.Q<Button>("debug-map-preview-seed-button");
+            _mapBackToGameSeedButton = _uiRoot.Q<Button>("debug-map-back-to-game-seed-button");
             _filterAllButton = _uiRoot.Q<Button>("debug-errors-filter-all");
             _filterErrorsButton = _uiRoot.Q<Button>("debug-errors-filter-errors");
             _filterWarningsButton = _uiRoot.Q<Button>("debug-errors-filter-warnings");
@@ -228,6 +261,19 @@ namespace TheEmptying.Presentation.DevTools
             _errorsTabButton.clicked += () => SwitchTab(DebugTab.Errors);
             _cheatsTabButton.clicked += () => SwitchTab(DebugTab.Cheats);
             _performanceTabButton.clicked += () => SwitchTab(DebugTab.Performance);
+            _mapTabButton.clicked += () => SwitchTab(DebugTab.Map);
+
+            _mapPreviewSeedButton.clicked += () =>
+            {
+                var rng = new System.Random();
+                _previewSeed = ((ulong)(uint)rng.Next()) | ((ulong)(uint)rng.Next() << 32);
+                RenderMapTab();
+            };
+            _mapBackToGameSeedButton.clicked += () =>
+            {
+                _previewSeed = null;
+                RenderMapTab();
+            };
 
             _filterAllButton.clicked += () => SetFilter(ErrorFilter.All);
             _filterErrorsButton.clicked += () => SetFilter(ErrorFilter.ErrorsOnly);
@@ -249,9 +295,11 @@ namespace TheEmptying.Presentation.DevTools
             _errorsPanel.style.display = tab == DebugTab.Errors ? DisplayStyle.Flex : DisplayStyle.None;
             _cheatsPanel.style.display = tab == DebugTab.Cheats ? DisplayStyle.Flex : DisplayStyle.None;
             _performancePanel.style.display = tab == DebugTab.Performance ? DisplayStyle.Flex : DisplayStyle.None;
+            _mapPanel.style.display = tab == DebugTab.Map ? DisplayStyle.Flex : DisplayStyle.None;
             _errorsTabButton.EnableInClassList("debug-tab-button-active", tab == DebugTab.Errors);
             _cheatsTabButton.EnableInClassList("debug-tab-button-active", tab == DebugTab.Cheats);
             _performanceTabButton.EnableInClassList("debug-tab-button-active", tab == DebugTab.Performance);
+            _mapTabButton.EnableInClassList("debug-tab-button-active", tab == DebugTab.Map);
 
             if (tab == DebugTab.Errors)
             {
@@ -261,9 +309,13 @@ namespace TheEmptying.Presentation.DevTools
             {
                 RefreshCheatValuesInPlace();
             }
-            else
+            else if (tab == DebugTab.Performance)
             {
                 RenderPerformance();
+            }
+            else
+            {
+                RenderMapTab();
             }
         }
 
@@ -626,6 +678,42 @@ namespace TheEmptying.Presentation.DevTools
             {
                 _performanceList.Add(new Label($"{timing.SystemId}: {timing.TotalMilliseconds:0.000} ms ({timing.RunCount} runs)"));
             }
+        }
+
+        #endregion
+
+        #region Map tab
+
+        private const int MapPreviewResolution = 128;
+
+        private void RenderMapTab()
+        {
+            if (_mapImage == null)
+            {
+                return;
+            }
+
+            if (_mapModule == null)
+            {
+                _mapSeedLabel.text = "(no map yet)";
+                return;
+            }
+
+            SectionLayout layout = _previewSeed.HasValue
+                ? SectionLayout.Generate(_previewSeed.Value, _mapModule.ReadSectionLayoutSettings())
+                : _mapModule.Layout;
+
+            (double startX, double startZ) = _mapModule.ComputeSection1StartingPoint();
+            Vector3 cameraFocus = _cameraController != null ? _cameraController.FocusPoint : Vector3.zero;
+
+            Texture2D texture = MapPreviewRenderer.BuildTexture(layout, MapPreviewResolution, (startX, startZ), (cameraFocus.x, cameraFocus.z));
+            _mapImage.style.backgroundImage = new StyleBackground(Background.FromTexture2D(texture));
+
+            _mapSeedLabel.text = _previewSeed.HasValue
+                ? $"Previewing seed {_previewSeed.Value} (not the game's own - the game is unaffected)"
+                : $"Game's own seed: {_mapModule.WorldSeed}";
+
+            _mapBackToGameSeedButton.SetEnabled(_previewSeed.HasValue);
         }
 
         #endregion

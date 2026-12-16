@@ -710,7 +710,7 @@ namespace TheEmptying.Presentation
         private void BuildDebugWindow()
         {
             _debugWindow = gameObject.AddComponent<DebugWindowPresenter>();
-            _debugWindow.Initialize(_uiDocument.rootVisualElement, _cheatMenu);
+            _debugWindow.Initialize(_uiDocument.rootVisualElement, _cheatMenu, _mapModule, _cameraController);
         }
 
         /// <summary>R14: the Discoveries window - built once; Load() rebinds it to the freshly loaded DiscoveryModule and content.</summary>
@@ -901,9 +901,8 @@ namespace TheEmptying.Presentation
                 return;
             }
 
-            StartingSiteDefinition site = sites[0];
-            _startingSiteWorldX = _mapModule.WorldWidthMeters * site.FractionX;
-            _startingSiteWorldZ = _mapModule.WorldDepthMeters * site.FractionZ;
+            // R30: the one starting site always lands at section 1's own deep point now - site.FractionX/FractionZ (the old map-center placeholder) are no longer read for position.
+            (_startingSiteWorldX, _startingSiteWorldZ) = _mapModule.ComputeSection1StartingPoint();
 
             _siteMarker = new GameObject().AddComponent<StartingSiteMarkerPresenter>();
             _siteMarker.Initialize(_floatingOrigin, _startingSiteWorldX, _startingSiteWorldZ);
@@ -1696,6 +1695,7 @@ namespace TheEmptying.Presentation
                 _constructionSitePresenter?.Rebind(_constructionModule);
                 BuiltInConsoleCommands.RegisterAll(_simulation, this, this);
                 _cameraController?.Rebind(_simulation.Settings, _mapModule);
+                _debugWindow?.Rebind(_mapModule, _cameraController);
                 _worldMapView?.Rebind(_mapModule, _pondsModule, _simulation.Settings);
                 _personPresenter?.Rebind(_peopleModule, _mapModule, _simulation.Settings);
                 _pondsPresenter?.Rebind(_pondsModule, _mapModule, _simulation.Settings);

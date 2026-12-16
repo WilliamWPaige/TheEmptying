@@ -80,6 +80,76 @@
             "maximum": 500,
             "category": "Map",
             "description": "TEMPORARY placeholder (R7), until the real map design exists. How many grub mounds are randomly placed in a chunk when it's first created."
+        },
+        {
+            "id": "setting.map.section_cross_center_offset_fraction",
+            "label": "Section cross center offset",
+            "valueType": "Number",
+            "default": 0.1,
+            "minimum": 0,
+            "maximum": 0.5,
+            "category": "Map",
+            "description": "Placeholder (R30). How far the four-section cross's center may be offset from the map's own center, as a fraction of the map's (shorter) side. The exact offset and direction are random per seed."
+        },
+        {
+            "id": "setting.map.section_arm_bend_count",
+            "label": "Section arm bend count",
+            "valueType": "Integer",
+            "default": 3,
+            "minimum": 1,
+            "maximum": 10,
+            "category": "Map",
+            "description": "Placeholder (R30). How many bends each of the four section-cross arms has as it wanders from the cross's center out to the map edge."
+        },
+        {
+            "id": "setting.map.section_arm_wander_meters",
+            "label": "Section arm wander",
+            "valueType": "Number",
+            "default": 150,
+            "minimum": 0,
+            "maximum": 2000,
+            "category": "Map",
+            "description": "Placeholder (R30). The most an arm's bend can nudge it sideways, in meters, from an otherwise straight line to the map edge."
+        },
+        {
+            "id": "setting.map.border_mountains_width_meters",
+            "label": "Mountains border width",
+            "valueType": "Number",
+            "default": 60,
+            "minimum": 1,
+            "maximum": 500,
+            "category": "Map",
+            "description": "Placeholder (R30). How wide, in meters, the mountains border is (the section cross's top and right arms)."
+        },
+        {
+            "id": "setting.map.border_river_width_meters",
+            "label": "River border width",
+            "valueType": "Number",
+            "default": 30,
+            "minimum": 1,
+            "maximum": 500,
+            "category": "Map",
+            "description": "Placeholder (R30). How wide, in meters, the river border is (the section cross's bottom arm)."
+        },
+        {
+            "id": "setting.map.border_barrier_width_meters",
+            "label": "Barrier border width",
+            "valueType": "Number",
+            "default": 10,
+            "minimum": 1,
+            "maximum": 500,
+            "category": "Map",
+            "description": "Placeholder (R30). How wide, in meters, the magic barrier border is (the section cross's left arm)."
+        },
+        {
+            "id": "setting.map.border_cliff_width_meters",
+            "label": "Cliff border width",
+            "valueType": "Number",
+            "default": 40,
+            "minimum": 1,
+            "maximum": 500,
+            "category": "Map",
+            "description": "Placeholder (R30). How wide, in meters, the cliff border is, running around the whole outer edge of the map."
         }
     ]
 }

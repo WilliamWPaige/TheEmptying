@@ -30,6 +30,7 @@ namespace TheEmptying.Presentation.World
         private FloatingOrigin _floatingOrigin;
         private StrategyCameraController _cameraController;
         private TemporaryChunkDecorations _decorations;
+        private BorderPresenter _borderPresenter;
 
         private Transform _chunkRoot;
         private Mesh _tileMesh;
@@ -57,6 +58,7 @@ namespace TheEmptying.Presentation.World
             _chunkRoot = new GameObject("World Chunks").transform;
             _floatingOrigin.Shifted += delta => _chunkRoot.position -= delta;
             _decorations = new TemporaryChunkDecorations(mapModule, floatingOrigin);
+            _borderPresenter = new BorderPresenter(mapModule, floatingOrigin);
 
             _tileMesh = BuildTileMesh((float)mapModule.ChunkSizeMeters);
             _groundMaterial = BuildMaterial();
@@ -69,6 +71,7 @@ namespace TheEmptying.Presentation.World
             _pondsModule = pondsModule;
             _settings = settings;
             _decorations.Rebind(mapModule);
+            _borderPresenter.Rebind(mapModule);
 
             foreach (ChunkTile tile in _activeTiles.Values)
             {
@@ -132,6 +135,7 @@ namespace TheEmptying.Presentation.World
                 _pool.Push(tile);
                 _activeTiles.Remove(coord);
                 _decorations.HideChunk(coord);
+                _borderPresenter.HideChunk(coord);
             }
 
             foreach (ChunkCoord coord in _needed)
@@ -155,6 +159,7 @@ namespace TheEmptying.Presentation.World
                 _activeTiles[coord] = tile;
 
                 _decorations.ShowChunk(coord);
+                _borderPresenter.ShowChunk(coord);
             }
         }
 

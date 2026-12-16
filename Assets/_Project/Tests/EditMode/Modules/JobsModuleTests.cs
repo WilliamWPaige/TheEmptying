@@ -68,8 +68,7 @@ namespace TheEmptying.Tests.EditMode.Modules
 
         private static EntityId FoundKingdom(MapModule map, BuildingsModule buildings, PeopleModule people)
         {
-            double centerX = map.WorldWidthMeters * 0.5;
-            double centerZ = map.WorldDepthMeters * 0.5;
+            (double centerX, double centerZ) = map.ComputeSection1StartingPoint();
             EntityId keepId = buildings.PlaceBuilding(BuildingsModule.KeepContentId, centerX, centerZ, 12, 12);
             people.SpawnFoundersInside(keepId);
             return keepId;
@@ -88,7 +87,8 @@ namespace TheEmptying.Tests.EditMode.Modules
             resources.TryRecordFind("item.stick", "Mara", 0);
             Assert.IsTrue(jobs.IsAvailable(JobKind.Forager), "A no-tool item (sticks) has been found.");
 
-            PlaceStockpile(zones, map, map.WorldWidthMeters * 0.5, map.WorldDepthMeters * 0.5, 8, 8);
+            (double homeX, double homeZ) = map.ComputeSection1StartingPoint();
+            PlaceStockpile(zones, map, homeX, homeZ, 8, 8);
             Assert.IsTrue(jobs.IsAvailable(JobKind.Hauler), "A stockpile now exists.");
         }
 
@@ -98,7 +98,8 @@ namespace TheEmptying.Tests.EditMode.Modules
             using var core = new TempCoreContentCopy();
             (Simulation simulation, MapModule map, BuildingsModule buildings, PeopleModule people, ZonesModule zones, ResourcesModule _, JobsModule jobs) = BuildNewGame(core);
             FoundKingdom(map, buildings, people);
-            PlaceStockpile(zones, map, map.WorldWidthMeters * 0.5, map.WorldDepthMeters * 0.5, 8, 8);
+            (double homeX, double homeZ) = map.ComputeSection1StartingPoint();
+            PlaceStockpile(zones, map, homeX, homeZ, 8, 8);
 
             foreach (PersonState person in people.People.Select(r => r.Value))
             {
@@ -120,7 +121,8 @@ namespace TheEmptying.Tests.EditMode.Modules
             using var core = new TempCoreContentCopy();
             (Simulation simulation, MapModule map, BuildingsModule buildings, PeopleModule people, ZonesModule zones, ResourcesModule _, JobsModule jobs) = BuildNewGame(core);
             FoundKingdom(map, buildings, people);
-            PlaceStockpile(zones, map, map.WorldWidthMeters * 0.5, map.WorldDepthMeters * 0.5, 8, 8);
+            (double homeX, double homeZ) = map.ComputeSection1StartingPoint();
+            PlaceStockpile(zones, map, homeX, homeZ, 8, 8);
             jobs.SetWanted(JobKind.Scout, 0);
 
             List<EntityId> eligible = people.People.Where(r => r.Value.Role == PersonRole.Founder || r.Value.Role == PersonRole.Commoner).Select(r => r.Key).ToList();
@@ -146,7 +148,8 @@ namespace TheEmptying.Tests.EditMode.Modules
             using var core = new TempCoreContentCopy();
             (Simulation simulation, MapModule map, BuildingsModule buildings, PeopleModule people, ZonesModule zones, ResourcesModule _, JobsModule jobs) = BuildNewGame(core);
             FoundKingdom(map, buildings, people);
-            PlaceStockpile(zones, map, map.WorldWidthMeters * 0.5, map.WorldDepthMeters * 0.5, 8, 8);
+            (double homeX, double homeZ) = map.ComputeSection1StartingPoint();
+            PlaceStockpile(zones, map, homeX, homeZ, 8, 8);
             jobs.SetWanted(JobKind.Scout, 0);
 
             List<EntityId> eligible = people.People
@@ -183,7 +186,8 @@ namespace TheEmptying.Tests.EditMode.Modules
             using var core = new TempCoreContentCopy();
             (Simulation simulation, MapModule map, BuildingsModule buildings, PeopleModule people, ZonesModule zones, ResourcesModule _, JobsModule jobs) = BuildNewGame(core);
             FoundKingdom(map, buildings, people);
-            PlaceStockpile(zones, map, map.WorldWidthMeters * 0.5, map.WorldDepthMeters * 0.5, 8, 8);
+            (double homeX, double homeZ) = map.ComputeSection1StartingPoint();
+            PlaceStockpile(zones, map, homeX, homeZ, 8, 8);
             jobs.SetWanted(JobKind.Scout, 0);
 
             jobs.SetWanted(JobKind.Hauler, 2);
@@ -230,7 +234,8 @@ namespace TheEmptying.Tests.EditMode.Modules
             using var core = new TempCoreContentCopy();
             (Simulation simulation, MapModule map, BuildingsModule buildings, PeopleModule people, ZonesModule zones, ResourcesModule _, JobsModule jobs) = BuildNewGame(core);
             FoundKingdom(map, buildings, people);
-            PlaceStockpile(zones, map, map.WorldWidthMeters * 0.5, map.WorldDepthMeters * 0.5, 8, 8);
+            (double homeX, double homeZ) = map.ComputeSection1StartingPoint();
+            PlaceStockpile(zones, map, homeX, homeZ, 8, 8);
             jobs.SetWanted(JobKind.Scout, 0);
 
             jobs.SetWanted(JobKind.Hauler, 1);
@@ -258,7 +263,8 @@ namespace TheEmptying.Tests.EditMode.Modules
             using var core = new TempCoreContentCopy();
             (Simulation simulation, MapModule map, BuildingsModule buildings, PeopleModule people, ZonesModule zones, ResourcesModule _, JobsModule jobs) = BuildNewGame(core);
             FoundKingdom(map, buildings, people);
-            PlaceStockpile(zones, map, map.WorldWidthMeters * 0.5, map.WorldDepthMeters * 0.5, 8, 8);
+            (double homeX, double homeZ) = map.ComputeSection1StartingPoint();
+            PlaceStockpile(zones, map, homeX, homeZ, 8, 8);
             jobs.SetWanted(JobKind.Scout, 0);
 
             jobs.SetWanted(JobKind.Hauler, 1);
@@ -318,7 +324,8 @@ namespace TheEmptying.Tests.EditMode.Modules
             using var core = new TempCoreContentCopy();
             (Simulation simulation, MapModule map, BuildingsModule buildings, PeopleModule people, ZonesModule zones, ResourcesModule resources, JobsModule jobs) = BuildNewGame(core);
             FoundKingdom(map, buildings, people);
-            PlaceStockpile(zones, map, map.WorldWidthMeters * 0.5, map.WorldDepthMeters * 0.5, 8, 8);
+            (double homeX, double homeZ) = map.ComputeSection1StartingPoint();
+            PlaceStockpile(zones, map, homeX, homeZ, 8, 8);
 
             resources.TryRecordFind("item.stick", "Mara", 0);
             resources.TryRecordFind("item.grub", "Mara", 1);

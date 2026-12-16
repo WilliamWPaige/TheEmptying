@@ -41,6 +41,13 @@ namespace TheEmptying.Tests.EditMode.Modules
         [TestCase(MapModule.TreesPerChunkSettingId, SettingValueType.Integer, 60.0, 0.0, 500.0, "Map")]
         [TestCase(MapModule.StonesPerChunkSettingId, SettingValueType.Integer, 5.0, 0.0, 500.0, "Map")]
         [TestCase(MapModule.GrubMoundsPerChunkSettingId, SettingValueType.Integer, 2.0, 0.0, 500.0, "Map")]
+        [TestCase(MapModule.SectionCenterOffsetFractionSettingId, SettingValueType.Number, 0.1, 0.0, 0.5, "Map")]
+        [TestCase(MapModule.SectionArmBendCountSettingId, SettingValueType.Integer, 3.0, 1.0, 10.0, "Map")]
+        [TestCase(MapModule.SectionArmWanderMetersSettingId, SettingValueType.Number, 150.0, 0.0, 2000.0, "Map")]
+        [TestCase(MapModule.BorderMountainsWidthMetersSettingId, SettingValueType.Number, 60.0, 1.0, 500.0, "Map")]
+        [TestCase(MapModule.BorderRiverWidthMetersSettingId, SettingValueType.Number, 30.0, 1.0, 500.0, "Map")]
+        [TestCase(MapModule.BorderBarrierWidthMetersSettingId, SettingValueType.Number, 10.0, 1.0, 500.0, "Map")]
+        [TestCase(MapModule.BorderCliffWidthMetersSettingId, SettingValueType.Number, 40.0, 1.0, 500.0, "Map")]
         public void Setting_LoadsFromRealContent_WithExpectedDefaultRangeAndCategory(
             string settingId, SettingValueType expectedType, double expectedDefault, double expectedMinimum, double expectedMaximum, string expectedCategory)
         {
@@ -283,6 +290,134 @@ namespace TheEmptying.Tests.EditMode.Modules
                 afterRemoval.Select(p => (p.Kind, p.Cell)),
                 afterLoad.Select(p => (p.Kind, p.Cell)),
                 "The removal should still hold after a save and load.");
+        }
+
+        [Test]
+        public void Layout_SameSeedAndSettings_AlwaysGivesTheSameLayout()
+        {
+            MapModule first = BuildFromRealContent();
+            MapModule second = BuildFromRealContent();
+
+            Assert.AreEqual(first.Layout.CenterX, second.Layout.CenterX);
+            Assert.AreEqual(first.Layout.CenterZ, second.Layout.CenterZ);
+
+            for (int x = 0; x < 10240; x += 731)
+            {
+                for (int z = 0; z < 10240; z += 619)
+                {
+                    Assert.AreEqual(first.Layout.RegionAt(x, z), second.Layout.RegionAt(x, z), $"({x}, {z})");
+                }
+            }
+        }
+
+        [Test]
+        public void Layout_FourSections_AreRoughlyEqualInArea()
+        {
+            MapModule map = BuildFromRealContent();
+            var counts = new Dictionary<MapRegion, int>();
+            int sampled = 0;
+
+            for (double x = 5; x < map.WorldWidthMeters; x += 40)
+            {
+                for (double z = 5; z < map.WorldDepthMeters; z += 40)
+                {
+                    MapRegion region = map.Layout.RegionAt(x, z);
+                    if (!region.IsBorder())
+                    {
+                        counts.TryGetValue(region, out int count);
+                        counts[region] = count + 1;
+                        sampled++;
+                    }
+                }
+            }
+
+            foreach (MapRegion section in new[] { MapRegion.Section1, MapRegion.Section2, MapRegion.Section3, MapRegion.Section4 })
+            {
+                Assert.IsTrue(counts.TryGetValue(section, out int count), $"Expected some samples to land in {section}.");
+                double fraction = (double)count / sampled;
+                Assert.Greater(fraction, 0.15, $"{section} is far smaller than a roughly equal quarter.");
+                Assert.Less(fraction, 0.35, $"{section} is far bigger than a roughly equal quarter.");
+            }
+        }
+
+        [Test]
+        public void Layout_BorderTypes_AreWhereTheyShouldBe()
+        {
+            MapModule map = BuildFromRealContent();
+            SectionLayout layout = map.Layout;
+            double width = map.WorldWidthMeters;
+            double depth = map.WorldDepthMeters;
+
+            // Each strip spans the border's own arm's full length, so it catches that arm's band wherever its wander put it, regardless of the random seed.
+            AssertBandExists(layout, MapRegion.BorderMountains, 0, depth - 50, width, depth, "top arm");
+            AssertBandExists(layout, MapRegion.BorderMountains, width - 50, 0, width, depth, "right arm");
+            AssertBandExists(layout, MapRegion.BorderRiver, 0, 0, width, 50, "bottom arm");
+            AssertBandExists(layout, MapRegion.BorderBarrier, 0, 0, 50, depth, "left arm");
+
+            // The outer cliff: right at a map corner, always far from either arm (an arm's center offset and wander together can never reach a corner - see the section settings' defaults against a 10240 m world).
+            Assert.AreEqual(MapRegion.BorderCliff, layout.RegionAt(0.5, 0.5), "A map corner should be Cliff.");
+            Assert.AreEqual(MapRegion.BorderCliff, layout.RegionAt(width - 0.5, depth - 0.5), "The opposite map corner should be Cliff.");
+        }
+
+        private static void AssertBandExists(SectionLayout layout, MapRegion expected, double minX, double minZ, double maxX, double maxZ, string label)
+        {
+            var bands = layout.BorderBandsInRect(minX, minZ, maxX, maxZ);
+            Assert.IsTrue(bands.Any(b => b.Region == expected), $"Expected a {expected} band near the {label}.");
+        }
+
+        [Test]
+        public void IsBorderCell_IsNeverFreeAndNeverHoldsAPlacement()
+        {
+            MapModule map = BuildFromRealContent();
+
+            foreach (ChunkCoord coord in new[] { new ChunkCoord(0, 0), new ChunkCoord(5, 9), new ChunkCoord(20, 3), new ChunkCoord(40, 40) })
+            {
+                ChunkData chunk = map.GetOrCreateChunk(coord);
+                foreach (ChunkPlacement placement in chunk.Placements)
+                {
+                    Assert.IsFalse(map.IsBorderCell(placement.Cell), $"Placement at {placement.Cell} in chunk {coord} should never be on a border cell.");
+                }
+            }
+
+            // A cell guaranteed to sit inside the river band near the bottom edge - the midpoint of the exact clipped rectangle BorderBandsInRect itself reports there.
+            var riverBand = map.Layout.BorderBandsInRect(0, 0, map.WorldWidthMeters, 50).First(b => b.Region == MapRegion.BorderRiver);
+            CellCoord borderCell = map.WorldToCell((riverBand.MinX + riverBand.MaxX) / 2, (riverBand.MinZ + riverBand.MaxZ) / 2);
+            Assert.IsTrue(map.IsBorderCell(borderCell));
+            Assert.IsFalse(map.IsCellFree(borderCell));
+        }
+
+        [Test]
+        public void ComputeSection1StartingPoint_IsInsideSection1AndAwayFromBorders()
+        {
+            MapModule map = BuildFromRealContent();
+            (double x, double z) = map.ComputeSection1StartingPoint();
+
+            Assert.AreEqual(MapRegion.Section1, map.Layout.RegionAt(x, z));
+        }
+
+        [Test]
+        public void SaveAndLoad_KeepsTheExactSameLayout()
+        {
+            using var core = new TempCoreContentCopy();
+            IModule[] modules = ModuleCatalog.CreateModules();
+            (Simulation simulation, StartupReport _) = SimulationBuilder.Build(1, new[] { core.FolderPath }, modules);
+            var map = (MapModule)modules.First(m => m is MapModule);
+
+            double centerXBefore = map.Layout.CenterX;
+            double centerZBefore = map.Layout.CenterZ;
+            MapRegion regionBefore = map.Layout.RegionAt(map.WorldWidthMeters - 100, 100);
+
+            using var stream = new MemoryStream();
+            GameSave.Save(simulation, new SaveHeaderInfo { KingdomName = "K", Population = 0 }, stream);
+            stream.Position = 0;
+
+            IModule[] loadedModules = ModuleCatalog.CreateModules();
+            GameSave.Load(stream, new[] { core.FolderPath }, loadedModules);
+            var loadedMap = (MapModule)loadedModules.First(m => m is MapModule);
+
+            Assert.AreEqual(centerXBefore, loadedMap.Layout.CenterX);
+            Assert.AreEqual(centerZBefore, loadedMap.Layout.CenterZ);
+            Assert.AreEqual(regionBefore, loadedMap.Layout.RegionAt(map.WorldWidthMeters - 100, 100));
         }
 
         [Test]
