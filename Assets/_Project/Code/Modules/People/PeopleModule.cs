@@ -1491,9 +1491,11 @@ namespace TheEmptying.Modules.People
             StartTimedIdle(id, person, tick, "Waiting for a spot to free up.", SpotWaitMinSecondsSettingId, SpotWaitMaxSecondsSettingId);
         }
 
-        /// <summary>R16: the other half of the single central check (see ProcessPersonAction) - every Idle/Waiting action is created here, so checking right here, before it's ever assigned, means nobody is ever even momentarily idle inside a stockpile when a goal, a give-up path or a failed walk starts one. ProcessPersonAction's per-tick check remains as the safety net for a state that bypassed this (loaded from an old save).</summary>
+        /// <summary>R16: the other half of the single central check (see ProcessPersonAction) - every Idle/Waiting action is created here, so checking right here, before it's ever assigned, means nobody is ever even momentarily idle inside a stockpile when a goal, a give-up path or a failed walk starts one. ProcessPersonAction's per-tick check remains as the safety net for a state that bypassed this (loaded from an old save). R31a: also reconciles the held cell first - the R27a stuck-walk watchdog calls StartWaitingForSpot directly, without going through DecideNextAction, so this is the one place that path's own abandoned Walk target gets released.</summary>
         private void StartTimedIdle(EntityId id, PersonState person, long tick, string thought, string minSecondsSettingId, string maxSecondsSettingId)
         {
+            ReconcileReservedCellToCurrentPosition(id, person);
+
             CellCoord currentCell = _mapModule.WorldToCell(person.WorldX, person.WorldZ);
             if (IsInsideAnyStockpile(currentCell) && TryFindCellOutsideAnyStockpile(currentCell, id, out CellCoord exitCell))
             {
@@ -1601,6 +1603,43 @@ namespace TheEmptying.Modules.People
             return DistanceSquared((a.X + 0.5) * cellSize, (a.Z + 0.5) * cellSize, (b.X + 0.5) * cellSize, (b.Z + 0.5) * cellSize);
         }
 
+        /// <summary>
+        /// R31a: whether cell is a slot a mound's, a tree's or a stone's
+        /// own worker-limit gate would count against it - a mound's 8
+        /// neighbor cells (IsAdjacentToMound, the same set
+        /// TryFindApproachCellAdjacentTo counts), or any cell within a
+        /// tree's or a stone's own gather radius (IsWithinGatherRadius,
+        /// the same area TryFindNearestReachableGatherSite counts). An
+        /// idle wander (or anything else with no reason to be at this
+        /// resource) must never land here: holding the cell for an
+        /// unrelated reason counts against the limit exactly as holding
+        /// it to work would, silently crowding out a real worker.
+        /// </summary>
+        private bool IsWithinAnyLimitedResourceSlot(CellCoord cell)
+        {
+            if (IsAdjacentToMound(cell))
+            {
+                return true;
+            }
+
+            foreach (string resourceId in GatherableResourceIds)
+            {
+                ResourceContent resource = ResourceContentById(resourceId);
+                PlacementKind? kind = PlacementKindForResourceId(resourceId);
+                if (resource == null || !kind.HasValue)
+                {
+                    continue;
+                }
+
+                if (IsWithinGatherRadius(cell, kind.Value, resource.FootprintWidth, resource.GatherRadiusMeters))
+                {
+                    return true;
+                }
+            }
+
+            return false;
+        }
+
         private CellCoord? TryPickWanderTarget(SimRandom random, CellCoord current, double radiusMeters, double cellSizeMeters, EntityId selfId)
         {
             int radiusCells = Math.Max(1, (int)Math.Round(radiusMeters / cellSizeMeters));
@@ -1620,7 +1659,7 @@ namespace TheEmptying.Modules.People
                 }
 
                 var candidate = new CellCoord(current.X + dx, current.Z + dz);
-                if (IsCellFreeForPerson(candidate, selfId) && !IsInsideAnyStockpile(candidate))
+                if (IsCellFreeForPerson(candidate, selfId) && !IsInsideAnyStockpile(candidate) && !IsWithinAnyLimitedResourceSlot(candidate))
                 {
                     return candidate;
                 }
@@ -1983,9 +2022,16 @@ namespace TheEmptying.Modules.People
         /// hunger forces an early stop) - never a stored "what step am I
         /// on," so an interrupted trip (hunger, mainly) always resumes
         /// correctly from wherever the person actually ended up.
+        /// R31a: also the one common point every abandoned Walk passes
+        /// through (finished, a critical need, the R27a stuck-walk
+        /// watchdog, a scouting find) before anything else runs, so this
+        /// is where a held cell is brought back in line with reality - see
+        /// ReconcileReservedCellToCurrentPosition.
         /// </summary>
         private void DecideNextAction(EntityId id, PersonState person, long tick)
         {
+            ReconcileReservedCellToCurrentPosition(id, person);
+
             double eatThreshold = _settings.Get(HungerEatThresholdSettingId);
             double drinkThreshold = _settings.Get(ThirstDrinkThresholdSettingId);
             double sleepThreshold = SleepEnergyThreshold(person, tick);
@@ -4386,6 +4432,36 @@ namespace TheEmptying.Modules.People
         #endregion
 
         #region Movement (R10)
+
+        /// <summary>
+        /// R31a: a held cell must always be exactly where this person
+        /// actually is. A Walk reserves its target the moment it starts
+        /// (StartWalk) and that's correct for as long as the walk runs,
+        /// but a Walk can also be abandoned before arriving - a critical
+        /// need, the R27a stuck-walk watchdog, a scouting find - and
+        /// nothing in those paths used to touch the reservation, so the
+        /// unreached target stayed held indefinitely, over-crowding
+        /// whatever resource (a mound, say) it happened to be next to by
+        /// one worker nobody could see standing there. Called at the two
+        /// points every abandoned Walk passes through before anything
+        /// else runs (DecideNextAction; StartTimedIdle, for the one path -
+        /// the stuck-walk watchdog - that skips DecideNextAction
+        /// entirely): a no-op whenever the held cell already matches
+        /// (arrived normally, or already idle), otherwise releases the
+        /// stale target and holds the cell actually stood on instead.
+        /// </summary>
+        private void ReconcileReservedCellToCurrentPosition(EntityId id, PersonState person)
+        {
+            CellCoord currentCell = _mapModule.WorldToCell(person.WorldX, person.WorldZ);
+            if (person.ReservedCell == currentCell)
+            {
+                return;
+            }
+
+            _reservedCells.Remove(person.ReservedCell);
+            _reservedCells[currentCell] = id;
+            person.ReservedCell = currentCell;
+        }
 
         /// <summary>
         /// Starts a Walk toward targetCell, reserving it and releasing the

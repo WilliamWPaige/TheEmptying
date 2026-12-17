@@ -871,6 +871,54 @@ namespace TheEmptying.Tests.EditMode.Modules
             }
         }
 
+        /// <summary>
+        /// R31a: a person's held cell must always be exactly where they
+        /// are whenever they're not actively Walking there - this is the
+        /// exact path that let a mound exceed its worker limit. A Walk
+        /// abandoned before arriving (a critical need, the R27a
+        /// stuck-walk watchdog, a scouting find) used to leave its
+        /// unreached target held indefinitely, over-crowding whatever
+        /// resource happened to be next to it, by a worker nobody could
+        /// see standing there. Same seed and setup as
+        /// ForagingNearMounds..., so this would have caught that
+        /// regression directly, long before its specific 3-at-a-2-limit
+        /// mound coincidence at tick 14222.
+        /// </summary>
+        [Test]
+        public void ReservedCell_NeverStaysOnAnAbandonedWalkTarget_AfterAWalkIsInterrupted()
+        {
+            using var core = new TempCoreContentCopy();
+            IModule[] modules = ModuleCatalog.CreateModules();
+            (Simulation simulation, StartupReport _) = SimulationBuilder.Build(1, new[] { core.FolderPath }, modules, contentAssets: TempCoreContentCopy.LoadRealContentAssets());
+            var map = (MapModule)modules.First(m => m is MapModule);
+            var buildings = (BuildingsModule)modules.First(m => m is BuildingsModule);
+            var zones = (ZonesModule)modules.First(m => m is ZonesModule);
+            var people = (PeopleModule)modules.First(m => m is PeopleModule);
+
+            (double centerX, double centerZ) = map.ComputeSection1StartingPoint();
+            FoundKingdom(map, buildings, people);
+            PlaceZone(zones, map, ZonesModule.StockpileTypeId, centerX + 20, centerZ, 10, 10);
+
+            for (int tick = 0; tick < 20000; tick++)
+            {
+                simulation.Step();
+
+                foreach (KeyValuePair<EntityId, PersonState> row in people.People)
+                {
+                    PersonState person = row.Value;
+                    ActionKind kind = person.CurrentAction.Kind;
+                    if (kind == ActionKind.Walk || kind == ActionKind.InsideBuilding || kind == ActionKind.SleepingInside)
+                    {
+                        continue;
+                    }
+
+                    CellCoord actualCell = map.WorldToCell(person.WorldX, person.WorldZ);
+                    Assert.AreEqual(actualCell, person.ReservedCell,
+                        $"{person.Name} is holding {person.ReservedCell} while actually standing at {actualCell} (doing {kind}) at tick {tick} - a stale reservation left over from an abandoned walk.");
+                }
+            }
+        }
+
         private static bool IsAdjacentOrSame(CellCoord a, CellCoord b)
         {
             return Math.Abs(a.X - b.X) <= 1 && Math.Abs(a.Z - b.Z) <= 1;
