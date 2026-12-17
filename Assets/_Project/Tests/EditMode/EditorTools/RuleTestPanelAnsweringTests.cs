@@ -42,11 +42,15 @@ namespace TheEmptying.Tests.EditMode.EditorTools
             }");
             source.WriteDataFile("zones_manifest.json", @"{
                 ""type"": ""module_manifest"",
-                ""items"": [ { ""id"": ""module.zones"", ""version"": 1, ""dependencies"": [""module.map"", ""module.buildings"", ""module.ponds""], ""enabled"": true } ]
+                ""items"": [ { ""id"": ""module.zones"", ""version"": 1, ""dependencies"": [""module.map"", ""module.buildings"", ""module.ponds"", ""module.fog""], ""enabled"": true } ]
             }");
             source.WriteDataFile("ponds_manifest.json", @"{
                 ""type"": ""module_manifest"",
                 ""items"": [ { ""id"": ""module.ponds"", ""version"": 1, ""dependencies"": [""module.map""], ""enabled"": true } ]
+            }");
+            source.WriteDataFile("fog_manifest.json", @"{
+                ""type"": ""module_manifest"",
+                ""items"": [ { ""id"": ""module.fog"", ""version"": 1, ""dependencies"": [""module.map""], ""enabled"": true } ]
             }");
             source.WriteDataFile("loose_items_manifest.json", @"{
                 ""type"": ""module_manifest"",
@@ -104,6 +108,10 @@ namespace TheEmptying.Tests.EditMode.EditorTools
                     { ""id"": ""setting.ponds.starting_pond_min_distance_meters"", ""label"": ""x"", ""valueType"": ""Number"", ""default"": 20, ""minimum"": 0, ""maximum"": 1000, ""category"": ""Ponds"", ""description"": ""x"" },
                     { ""id"": ""setting.ponds.starting_pond_max_distance_meters"", ""label"": ""x"", ""valueType"": ""Number"", ""default"": 50, ""minimum"": 0, ""maximum"": 1000, ""category"": ""Ponds"", ""description"": ""x"" },
                     { ""id"": ""setting.ponds.clear_margin_cells"", ""label"": ""x"", ""valueType"": ""Integer"", ""default"": 1, ""minimum"": 0, ""maximum"": 10, ""category"": ""Ponds"", ""description"": ""x"" },
+                    { ""id"": ""setting.fog.square_size_meters"", ""label"": ""x"", ""valueType"": ""Number"", ""default"": 8, ""minimum"": 1, ""maximum"": 64, ""category"": ""Fog"", ""description"": ""x"" },
+                    { ""id"": ""setting.fog.sight_radius_meters"", ""label"": ""x"", ""valueType"": ""Number"", ""default"": 30, ""minimum"": 1, ""maximum"": 500, ""category"": ""Fog"", ""description"": ""x"" },
+                    { ""id"": ""setting.fog.starting_reveal_radius_meters"", ""label"": ""x"", ""valueType"": ""Number"", ""default"": 100, ""minimum"": 1, ""maximum"": 2000, ""category"": ""Fog"", ""description"": ""x"" },
+                    { ""id"": ""setting.fog.update_interval_ticks"", ""label"": ""x"", ""valueType"": ""Integer"", ""default"": 10, ""minimum"": 1, ""maximum"": 600, ""category"": ""Fog"", ""description"": ""x"" },
                     { ""id"": ""setting.people.founder_count"", ""label"": ""x"", ""valueType"": ""Integer"", ""default"": 1, ""minimum"": 1, ""maximum"": 100, ""category"": ""People"", ""description"": ""x"" },
                     { ""id"": ""setting.people.commoner_count"", ""label"": ""x"", ""valueType"": ""Integer"", ""default"": 0, ""minimum"": 0, ""maximum"": 100, ""category"": ""People"", ""description"": ""x"" },
                     { ""id"": ""setting.people.founder_age_min"", ""label"": ""x"", ""valueType"": ""Integer"", ""default"": 20, ""minimum"": 1, ""maximum"": 100, ""category"": ""People"", ""description"": ""x"" },

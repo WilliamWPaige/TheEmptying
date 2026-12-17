@@ -2,6 +2,7 @@ using System;
 using TheEmptying.Core.Content;
 using TheEmptying.Modules.Buildings;
 using TheEmptying.Modules.Construction;
+using TheEmptying.Modules.Fog;
 using TheEmptying.Modules.Jobs;
 using TheEmptying.Modules.LooseItems;
 using TheEmptying.Modules.Map;
@@ -43,6 +44,7 @@ namespace TheEmptying.Presentation.Selection
         private PondsModule _pondsModule;
         private LooseItemsModule _looseItemsModule;
         private ConstructionModule _constructionModule;
+        private FogModule _fogModule;
         private ContentDatabase _content;
         private FloatingOrigin _floatingOrigin;
         private StrategyCameraController _cameraController;
@@ -100,6 +102,7 @@ namespace TheEmptying.Presentation.Selection
             PondsModule pondsModule,
             LooseItemsModule looseItemsModule,
             ConstructionModule constructionModule,
+            FogModule fogModule,
             ContentDatabase content,
             FloatingOrigin floatingOrigin,
             StrategyCameraController cameraController,
@@ -123,6 +126,7 @@ namespace TheEmptying.Presentation.Selection
             _pondsModule = pondsModule;
             _looseItemsModule = looseItemsModule;
             _constructionModule = constructionModule;
+            _fogModule = fogModule;
             _content = content;
             _floatingOrigin = floatingOrigin;
             _cameraController = cameraController;
@@ -143,7 +147,7 @@ namespace TheEmptying.Presentation.Selection
         }
 
         /// <summary>After a load, the simulation (and its modules) are new instances; the old selection no longer means anything.</summary>
-        public void Rebind(PeopleModule peopleModule, JobsModule jobsModule, MapModule mapModule, BuildingsModule buildingsModule, ZonesModule zonesModule, PondsModule pondsModule, LooseItemsModule looseItemsModule, ConstructionModule constructionModule, ContentDatabase content)
+        public void Rebind(PeopleModule peopleModule, JobsModule jobsModule, MapModule mapModule, BuildingsModule buildingsModule, ZonesModule zonesModule, PondsModule pondsModule, LooseItemsModule looseItemsModule, ConstructionModule constructionModule, FogModule fogModule, ContentDatabase content)
         {
             _peopleModule = peopleModule;
             _jobsModule = jobsModule;
@@ -153,6 +157,7 @@ namespace TheEmptying.Presentation.Selection
             _pondsModule = pondsModule;
             _looseItemsModule = looseItemsModule;
             _constructionModule = constructionModule;
+            _fogModule = fogModule;
             _content = content;
             ClearSelection();
         }
@@ -263,6 +268,17 @@ namespace TheEmptying.Presentation.Selection
                 {
                     OnSiteMarkerClicked?.Invoke();
                     return;
+                }
+
+                // R31: nothing in an Unexplored square can be selected.
+                if (_fogModule != null)
+                {
+                    Vector3 hitWorld = _floatingOrigin.RenderToWorld(hit.point);
+                    if (_fogModule.IsUnexplored(hitWorld.x, hitWorld.z))
+                    {
+                        ClearSelection();
+                        return;
+                    }
                 }
 
                 if (_personPresenter.TryGetEntityForInstance(hit.collider.gameObject, out EntityId personId))

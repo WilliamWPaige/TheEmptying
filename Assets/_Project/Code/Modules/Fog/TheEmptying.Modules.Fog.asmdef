@@ -1,0 +1,17 @@
+{
+    "name": "TheEmptying.Modules.Fog",
+    "rootNamespace": "TheEmptying.Modules.Fog",
+    "references": [
+        "TheEmptying.Core",
+        "TheEmptying.Modules.Map"
+    ],
+    "includePlatforms": [],
+    "excludePlatforms": [],
+    "allowUnsafeCode": false,
+    "overrideReferences": false,
+    "precompiledReferences": [],
+    "autoReferenced": true,
+    "defineConstraints": [],
+    "versionDefines": [],
+    "noEngineReferences": false
+}

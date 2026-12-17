@@ -10,6 +10,7 @@ using TheEmptying.Core.Saves;
 using TheEmptying.Core.Scheduling;
 using TheEmptying.Core.Timekeeping;
 using TheEmptying.Modules.Buildings;
+using TheEmptying.Modules.Fog;
 using TheEmptying.Modules.Map;
 using TheEmptying.Modules.Ponds;
 
@@ -80,6 +81,7 @@ namespace TheEmptying.Modules.Zones
         private readonly MapModule _mapModule;
         private readonly BuildingsModule _buildingsModule;
         private readonly PondsModule _pondsModule;
+        private readonly FogModule _fogModule;
         private EntityRegistry _entities;
         private ContentDatabase _content;
         private SettingsRegistry _settings;
@@ -87,17 +89,18 @@ namespace TheEmptying.Modules.Zones
         private EntityTable<ZoneState> _zones;
         private ModuleContext _context;
 
-        public ZonesModule(MapModule mapModule, BuildingsModule buildingsModule, PondsModule pondsModule)
+        public ZonesModule(MapModule mapModule, BuildingsModule buildingsModule, PondsModule pondsModule, FogModule fogModule)
         {
             _mapModule = mapModule ?? throw new ArgumentNullException(nameof(mapModule));
             _buildingsModule = buildingsModule ?? throw new ArgumentNullException(nameof(buildingsModule));
             _pondsModule = pondsModule ?? throw new ArgumentNullException(nameof(pondsModule));
+            _fogModule = fogModule ?? throw new ArgumentNullException(nameof(fogModule));
         }
 
         public string Id => ModuleId;
         public int Version => 1;
         public int SectionVersion => 7;
-        public IReadOnlyList<string> Dependencies { get; } = new[] { MapModule.ModuleId, BuildingsModule.ModuleId, PondsModule.ModuleId };
+        public IReadOnlyList<string> Dependencies { get; } = new[] { MapModule.ModuleId, BuildingsModule.ModuleId, PondsModule.ModuleId, FogModule.ModuleId };
 
         public IEnumerable<KeyValuePair<EntityId, ZoneState>> Zones => _zones.Rows();
 
@@ -161,6 +164,12 @@ namespace TheEmptying.Modules.Zones
             }
 
             if (_pondsModule.TryGetPondAt(cell, out _))
+            {
+                return false;
+            }
+
+            // R31: never on an Unexplored cell - this check covers building placement too, since ConstructionModule.CanPlaceAt calls this for every cell it covers.
+            if (_fogModule.IsCellUnexplored(cell))
             {
                 return false;
             }

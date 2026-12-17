@@ -13,6 +13,7 @@
         "TheEmptying.Modules.Resources",
         "TheEmptying.Modules.Jobs",
         "TheEmptying.Modules.Construction",
+        "TheEmptying.Modules.Fog",
         "Unity.InputSystem",
         "Newtonsoft.Json"
     ],

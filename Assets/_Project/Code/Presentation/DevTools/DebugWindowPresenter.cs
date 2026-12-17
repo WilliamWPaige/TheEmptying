@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using TheEmptying.Core.Scheduling;
+using TheEmptying.Modules.Fog;
 using TheEmptying.Modules.Map;
 using TheEmptying.Presentation;
 using TheEmptying.Presentation.World;
@@ -74,7 +75,9 @@ namespace TheEmptying.Presentation.DevTools
         private Label _mapSeedLabel;
         private Button _mapPreviewSeedButton;
         private Button _mapBackToGameSeedButton;
+        private Toggle _mapShowFogToggle;
         private MapModule _mapModule;
+        private FogModule _fogModule;
         private StrategyCameraController _cameraController;
         private ulong? _previewSeed;
         private Button _filterAllButton;
@@ -100,11 +103,12 @@ namespace TheEmptying.Presentation.DevTools
 
         public bool IsOpen => _windowRoot != null && _windowRoot.style.display == DisplayStyle.Flex;
 
-        public void Initialize(VisualElement uiRoot, CheatMenuRegistry cheatMenu, MapModule mapModule, StrategyCameraController cameraController)
+        public void Initialize(VisualElement uiRoot, CheatMenuRegistry cheatMenu, MapModule mapModule, FogModule fogModule, StrategyCameraController cameraController)
         {
             _uiRoot = uiRoot;
             _cheatMenu = cheatMenu;
             _mapModule = mapModule;
+            _fogModule = fogModule;
             _cameraController = cameraController;
             BuildUi();
             RebuildCheatsStructure();
@@ -112,10 +116,11 @@ namespace TheEmptying.Presentation.DevTools
             ErrorCatcher.Changed += OnErrorsChanged;
         }
 
-        /// <summary>After a new game or a load, the simulation (and its MapModule) is a new instance; any seed preview is dropped so the Map tab never shows a stale picture.</summary>
-        public void Rebind(MapModule mapModule, StrategyCameraController cameraController)
+        /// <summary>After a new game or a load, the simulation (and its MapModule/FogModule) is a new instance; any seed preview is dropped so the Map tab never shows a stale picture.</summary>
+        public void Rebind(MapModule mapModule, FogModule fogModule, StrategyCameraController cameraController)
         {
             _mapModule = mapModule;
+            _fogModule = fogModule;
             _cameraController = cameraController;
             _previewSeed = null;
 
@@ -247,6 +252,7 @@ namespace TheEmptying.Presentation.DevTools
             _mapSeedLabel = _uiRoot.Q<Label>("debug-map-seed-label");
             _mapPreviewSeedButton = _uiRoot.Q<Button>("debug-map-preview-seed-button");
             _mapBackToGameSeedButton = _uiRoot.Q<Button>("debug-map-back-to-game-seed-button");
+            _mapShowFogToggle = _uiRoot.Q<Toggle>("debug-map-show-fog-toggle");
             _filterAllButton = _uiRoot.Q<Button>("debug-errors-filter-all");
             _filterErrorsButton = _uiRoot.Q<Button>("debug-errors-filter-errors");
             _filterWarningsButton = _uiRoot.Q<Button>("debug-errors-filter-warnings");
@@ -274,6 +280,7 @@ namespace TheEmptying.Presentation.DevTools
                 _previewSeed = null;
                 RenderMapTab();
             };
+            _mapShowFogToggle.RegisterValueChangedCallback(_ => RenderMapTab());
 
             _filterAllButton.clicked += () => SetFilter(ErrorFilter.All);
             _filterErrorsButton.clicked += () => SetFilter(ErrorFilter.ErrorsOnly);
@@ -706,7 +713,9 @@ namespace TheEmptying.Presentation.DevTools
             (double startX, double startZ) = _mapModule.ComputeSection1StartingPoint();
             Vector3 cameraFocus = _cameraController != null ? _cameraController.FocusPoint : Vector3.zero;
 
-            Texture2D texture = MapPreviewRenderer.BuildTexture(layout, MapPreviewResolution, (startX, startZ), (cameraFocus.x, cameraFocus.z));
+            // Fog only means anything for the game's own layout, never a previewed seed.
+            FogModule fogForPreview = !_previewSeed.HasValue && _mapShowFogToggle != null && _mapShowFogToggle.value ? _fogModule : null;
+            Texture2D texture = MapPreviewRenderer.BuildTexture(layout, MapPreviewResolution, (startX, startZ), (cameraFocus.x, cameraFocus.z), fogForPreview);
             _mapImage.style.backgroundImage = new StyleBackground(Background.FromTexture2D(texture));
 
             _mapSeedLabel.text = _previewSeed.HasValue

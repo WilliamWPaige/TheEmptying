@@ -1,17 +1,20 @@
+using TheEmptying.Modules.Fog;
 using TheEmptying.Modules.Map;
 using TheEmptying.Presentation.World;
 
 namespace TheEmptying.Presentation.DevTools
 {
-    /// <summary>R6 test tool: the cheat menu's "Map" section - "go to" X/Y, and jump-to-center/corner.</summary>
+    /// <summary>R6 test tool: the cheat menu's "Map" section - "go to" X/Y, jump-to-center/corner, and (R31) the fog cheats.</summary>
     public sealed class MapCheat
     {
         private readonly MapModule _mapModule;
+        private readonly FogModule _fogModule;
         private readonly StrategyCameraController _cameraController;
 
-        public MapCheat(MapModule mapModule, StrategyCameraController cameraController)
+        public MapCheat(MapModule mapModule, FogModule fogModule, StrategyCameraController cameraController)
         {
             _mapModule = mapModule;
+            _fogModule = fogModule;
             _cameraController = cameraController;
         }
 
@@ -38,6 +41,18 @@ namespace TheEmptying.Presentation.DevTools
             map.AddButton("Corner: SE", () => _cameraController.SetFocusPoint((float)_mapModule.WorldWidthMeters, 0f));
             map.AddButton("Corner: NW", () => _cameraController.SetFocusPoint(0f, (float)_mapModule.WorldDepthMeters));
             map.AddButton("Corner: NE", () => _cameraController.SetFocusPoint((float)_mapModule.WorldWidthMeters, (float)_mapModule.WorldDepthMeters));
+
+            if (_fogModule == null)
+            {
+                return;
+            }
+
+            map.AddButton("Reveal map (fog)", () => _fogModule.DebugRevealEverythingExplored());
+            map.AddButton("Reset fog", () => _fogModule.DebugResetFog());
+            map.AddToggle(
+                "Show everything Visible (testing)",
+                () => _fogModule.DebugShowAllVisible,
+                value => _fogModule.DebugShowAllVisible = value);
         }
     }
 }

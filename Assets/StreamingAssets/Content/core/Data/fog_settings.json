@@ -1,0 +1,45 @@
+{
+    "type": "setting_definition",
+    "items": [
+        {
+            "id": "setting.fog.square_size_meters",
+            "label": "Fog square size",
+            "valueType": "Number",
+            "default": 8,
+            "minimum": 1,
+            "maximum": 64,
+            "category": "Fog",
+            "description": "Placeholder (R31). The size of one fog-of-war square, in meters per side."
+        },
+        {
+            "id": "setting.fog.sight_radius_meters",
+            "label": "Sight radius",
+            "valueType": "Number",
+            "default": 30,
+            "minimum": 1,
+            "maximum": 500,
+            "category": "Fog",
+            "description": "Placeholder (R31). How far, in meters, one of the player's own people can see."
+        },
+        {
+            "id": "setting.fog.starting_reveal_radius_meters",
+            "label": "Starting reveal radius",
+            "valueType": "Number",
+            "default": 100,
+            "minimum": 1,
+            "maximum": 2000,
+            "category": "Fog",
+            "description": "Placeholder (R31). How far, in meters, around the starting site is shown Visible at the start of a new game."
+        },
+        {
+            "id": "setting.fog.update_interval_ticks",
+            "label": "Fog update interval (ticks)",
+            "valueType": "Integer",
+            "default": 10,
+            "minimum": 1,
+            "maximum": 600,
+            "category": "Fog",
+            "description": "Placeholder (R31). How often, in ticks, visibility is recomputed from who's currently in sight."
+        }
+    ]
+}

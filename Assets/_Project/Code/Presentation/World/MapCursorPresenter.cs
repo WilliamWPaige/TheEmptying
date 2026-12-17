@@ -1,3 +1,4 @@
+using TheEmptying.Modules.Fog;
 using TheEmptying.Modules.Map;
 using UnityEngine;
 using UnityEngine.InputSystem;
@@ -9,11 +10,13 @@ namespace TheEmptying.Presentation.World
     /// <summary>
     /// R6 test helper: highlights the ground cell under the mouse and
     /// shows its world position and chunk in a small corner label. Hidden
-    /// while the pointer is over any UI.
+    /// while the pointer is over any UI. R31: also hidden over an
+    /// Unexplored cell - nothing there can be hovered.
     /// </summary>
     public sealed class MapCursorPresenter : MonoBehaviour
     {
         private MapModule _mapModule;
+        private FogModule _fogModule;
         private FloatingOrigin _floatingOrigin;
         private Camera _camera;
         private VisualElement _uiRoot;
@@ -21,9 +24,10 @@ namespace TheEmptying.Presentation.World
         private GameObject _highlight;
         private Label _label;
 
-        public void Initialize(MapModule mapModule, FloatingOrigin floatingOrigin, Camera camera, VisualElement uiRoot)
+        public void Initialize(MapModule mapModule, FogModule fogModule, FloatingOrigin floatingOrigin, Camera camera, VisualElement uiRoot)
         {
             _mapModule = mapModule;
+            _fogModule = fogModule;
             _floatingOrigin = floatingOrigin;
             _camera = camera;
             _uiRoot = uiRoot;
@@ -104,6 +108,12 @@ namespace TheEmptying.Presentation.World
 
             Vector3 renderHit = ray.GetPoint(distance);
             Vector3 worldHit = _floatingOrigin.RenderToWorld(renderHit);
+
+            if (_fogModule != null && _fogModule.IsUnexplored(worldHit.x, worldHit.z))
+            {
+                SetVisible(false);
+                return;
+            }
 
             double cellSize = _mapModule.CellSizeMeters;
             CellCoord cell = _mapModule.WorldToCell(worldHit.x, worldHit.z);

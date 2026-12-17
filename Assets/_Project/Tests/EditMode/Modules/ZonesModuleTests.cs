@@ -10,6 +10,7 @@ using TheEmptying.Core.Saves;
 using TheEmptying.Core.Startup;
 using TheEmptying.Core.Timekeeping;
 using TheEmptying.Modules.Buildings;
+using TheEmptying.Modules.Fog;
 using TheEmptying.Modules.Map;
 using TheEmptying.Modules.Ponds;
 using TheEmptying.Modules.Zones;
@@ -26,6 +27,12 @@ namespace TheEmptying.Tests.EditMode.Modules
         {
             IModule[] modules = ModuleCatalog.CreateModules();
             (Simulation simulation, StartupReport _) = SimulationBuilder.Build(seed, new[] { core.FolderPath }, modules, contentAssets: TempCoreContentCopy.LoadRealContentAssets());
+
+            // R31: these tests paint zones at the map's own center, far outside the starting
+            // reveal radius and with nobody there to see it - reveal everything so fog doesn't
+            // block painting in a test that isn't exercising fog at all.
+            ((FogModule)modules.First(m => m is FogModule)).DebugRevealEverythingExplored();
+
             return (
                 simulation,
                 (MapModule)modules.First(m => m is MapModule),

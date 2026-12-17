@@ -1,4 +1,5 @@
 using System.Collections.Generic;
+using TheEmptying.Modules.Fog;
 using TheEmptying.Modules.Map;
 using TheEmptying.Presentation.Content;
 using UnityEngine;
@@ -10,7 +11,10 @@ namespace TheEmptying.Presentation.World
     /// stones and grub mounds while that chunk is loaded, sized to their
     /// footprint, through the floating origin like everything else. A
     /// stand-in until the real map design exists - delete this whole
-    /// class then.
+    /// class then. R31: never draws one standing on an Unexplored
+    /// square, dims one on an Explored (not currently seen) square, and
+    /// keeps showing one that's been harvested out of sight until its
+    /// square is looked at again.
     /// </summary>
     public sealed class TemporaryChunkDecorations
     {
@@ -24,23 +28,30 @@ namespace TheEmptying.Presentation.World
         /// </summary>
         private const string GrubMoundContentId = "resource.grub_mound";
 
+        private static readonly Color ExploredTint = new Color(0.45f, 0.45f, 0.45f, 1f);
+
         private MapModule _mapModule;
+        private FogModule _fogModule;
         private readonly FloatingOrigin _floatingOrigin;
         private readonly Transform _root;
         private readonly Dictionary<PlacementKind, ResourceAsset> _assetsByKind = new Dictionary<PlacementKind, ResourceAsset>();
         private readonly Dictionary<PlacementKind, Stack<GameObject>> _poolsByKind = new Dictionary<PlacementKind, Stack<GameObject>>();
 
-        private readonly Dictionary<ChunkCoord, List<(PlacementKind Kind, GameObject GameObject)>> _activeByChunk =
-            new Dictionary<ChunkCoord, List<(PlacementKind Kind, GameObject GameObject)>>();
+        private readonly Dictionary<ChunkCoord, Dictionary<ChunkPlacement, GameObject>> _activeByChunk =
+            new Dictionary<ChunkCoord, Dictionary<ChunkPlacement, GameObject>>();
 
         private readonly Dictionary<GameObject, ChunkPlacement> _placementByInstance = new Dictionary<GameObject, ChunkPlacement>();
 
         /// <summary>R20a: each kind's ground offset only needs computing once - every placement of the same kind shares the same model and the same (always 1) Y scale, so its bottom sits the same distance below its pivot regardless of footprint.</summary>
         private readonly Dictionary<PlacementKind, float> _groundOffsetByKind = new Dictionary<PlacementKind, float>();
 
-        public TemporaryChunkDecorations(MapModule mapModule, FloatingOrigin floatingOrigin)
+        private readonly HashSet<ChunkPlacement> _liveScratch = new HashSet<ChunkPlacement>();
+        private readonly List<ChunkPlacement> _toForget = new List<ChunkPlacement>();
+
+        public TemporaryChunkDecorations(MapModule mapModule, FogModule fogModule, FloatingOrigin floatingOrigin)
         {
             _mapModule = mapModule;
+            _fogModule = fogModule;
             _floatingOrigin = floatingOrigin;
 
             _root = new GameObject("Chunk Decorations (TEMPORARY, R6b/R7)").transform;
@@ -75,10 +86,11 @@ namespace TheEmptying.Presentation.World
             return null;
         }
 
-        /// <summary>After a load, the simulation (and its MapModule) is a new instance; every decoration goes back to its pool.</summary>
-        public void Rebind(MapModule mapModule)
+        /// <summary>After a load, the simulation (and its MapModule/FogModule) is a new instance; every decoration goes back to its pool.</summary>
+        public void Rebind(MapModule mapModule, FogModule fogModule)
         {
             _mapModule = mapModule;
+            _fogModule = fogModule;
 
             foreach (ChunkCoord coord in new List<ChunkCoord>(_activeByChunk.Keys))
             {
@@ -95,24 +107,24 @@ namespace TheEmptying.Presentation.World
 
             ChunkData chunk = _mapModule.GetOrCreateChunk(coord);
             double cellSize = _mapModule.CellSizeMeters;
-            var instances = new List<(PlacementKind Kind, GameObject GameObject)>(chunk.Placements.Count);
+            var instances = new Dictionary<ChunkPlacement, GameObject>(chunk.Placements.Count);
 
             foreach (ChunkPlacement placement in chunk.Placements)
             {
-                if (!_assetsByKind.TryGetValue(placement.Kind, out ResourceAsset asset) || asset == null || asset.Model == null)
+                if (!HasValidAsset(placement.Kind))
                 {
                     continue;
                 }
 
-                GameObject instance = Spawn(placement.Kind, asset);
-                instance.transform.localScale = Vector3.Scale(instance.transform.localScale, new Vector3(asset.FootprintWidth, 1f, asset.FootprintDepth));
+                FogVisibility state = StateOf(placement, cellSize);
+                if (state == FogVisibility.Unexplored)
+                {
+                    continue;
+                }
 
-                float groundOffset = GroundOffsetFor(placement.Kind, instance);
-                var worldPosition = new Vector3((float)(placement.Cell.X * cellSize), groundOffset, (float)(placement.Cell.Z * cellSize));
-                instance.transform.position = _floatingOrigin.WorldToRender(worldPosition);
-                instance.SetActive(true);
-
-                instances.Add((placement.Kind, instance));
+                GameObject instance = SpawnAndPlace(placement, cellSize);
+                ApplyTint(instance, state);
+                instances[placement] = instance;
                 _placementByInstance[instance] = placement;
             }
 
@@ -121,19 +133,147 @@ namespace TheEmptying.Presentation.World
 
         public void HideChunk(ChunkCoord coord)
         {
-            if (!_activeByChunk.TryGetValue(coord, out List<(PlacementKind Kind, GameObject GameObject)> instances))
+            if (!_activeByChunk.TryGetValue(coord, out Dictionary<ChunkPlacement, GameObject> instances))
             {
                 return;
             }
 
-            foreach ((PlacementKind kind, GameObject instance) in instances)
+            foreach (KeyValuePair<ChunkPlacement, GameObject> entry in instances)
             {
-                instance.SetActive(false);
-                _poolsByKind[kind].Push(instance);
-                _placementByInstance.Remove(instance);
+                entry.Value.SetActive(false);
+                _poolsByKind[entry.Key.Kind].Push(entry.Value);
+                _placementByInstance.Remove(entry.Value);
             }
 
             _activeByChunk.Remove(coord);
+        }
+
+        /// <summary>R31: called whenever fog changes - for every shown chunk, drops anything just confirmed gone (looked at again and not there), keeps showing anything harvested out of sight, retints everything for its current fog state, and shows anything newly in sight that wasn't drawn yet.</summary>
+        public void RefreshFog()
+        {
+            if (_fogModule == null)
+            {
+                return;
+            }
+
+            double cellSize = _mapModule.CellSizeMeters;
+            foreach (KeyValuePair<ChunkCoord, Dictionary<ChunkPlacement, GameObject>> entry in new List<KeyValuePair<ChunkCoord, Dictionary<ChunkPlacement, GameObject>>>(_activeByChunk))
+            {
+                RefreshChunk(entry.Key, entry.Value, cellSize);
+            }
+        }
+
+        private void RefreshChunk(ChunkCoord coord, Dictionary<ChunkPlacement, GameObject> instances, double cellSize)
+        {
+            ChunkData chunk = _mapModule.GetOrCreateChunk(coord);
+            _liveScratch.Clear();
+            foreach (ChunkPlacement placement in chunk.Placements)
+            {
+                _liveScratch.Add(placement);
+            }
+
+            _toForget.Clear();
+            foreach (KeyValuePair<ChunkPlacement, GameObject> shown in instances)
+            {
+                FogVisibility state = StateOf(shown.Key, cellSize);
+
+                if (!_liveScratch.Contains(shown.Key))
+                {
+                    if (state == FogVisibility.Visible)
+                    {
+                        // Looking right at its spot now and it's genuinely gone (harvested) - stop remembering it.
+                        shown.Value.SetActive(false);
+                        _poolsByKind[shown.Key.Kind].Push(shown.Value);
+                        _placementByInstance.Remove(shown.Value);
+                        _toForget.Add(shown.Key);
+                    }
+                    else
+                    {
+                        // Still gone from the live chunk, but only Explored (not currently seen) - keep showing the remembered ghost.
+                        ApplyTint(shown.Value, FogVisibility.Explored);
+                    }
+
+                    continue;
+                }
+
+                if (state == FogVisibility.Unexplored)
+                {
+                    continue;
+                }
+
+                ApplyTint(shown.Value, state);
+            }
+
+            foreach (ChunkPlacement forgotten in _toForget)
+            {
+                instances.Remove(forgotten);
+            }
+
+            foreach (ChunkPlacement placement in chunk.Placements)
+            {
+                if (instances.ContainsKey(placement) || !HasValidAsset(placement.Kind))
+                {
+                    continue;
+                }
+
+                FogVisibility state = StateOf(placement, cellSize);
+                if (state == FogVisibility.Unexplored)
+                {
+                    // Not placed yet in this presenter's view (or just never shown before - either way, not seen, so it stays hidden per "a new one doesn't appear until seen").
+                    continue;
+                }
+
+                GameObject instance = SpawnAndPlace(placement, cellSize);
+                ApplyTint(instance, state);
+                instances[placement] = instance;
+                _placementByInstance[instance] = placement;
+            }
+        }
+
+        private bool HasValidAsset(PlacementKind kind) => _assetsByKind.TryGetValue(kind, out ResourceAsset asset) && asset != null && asset.Model != null;
+
+        private FogVisibility StateOf(ChunkPlacement placement, double cellSize)
+        {
+            if (_fogModule == null)
+            {
+                return FogVisibility.Visible;
+            }
+
+            return _fogModule.StateAt(placement.Cell.X * cellSize, placement.Cell.Z * cellSize);
+        }
+
+        private GameObject SpawnAndPlace(ChunkPlacement placement, double cellSize)
+        {
+            ResourceAsset asset = _assetsByKind[placement.Kind];
+            GameObject instance = Spawn(placement.Kind, asset);
+            instance.transform.localScale = Vector3.Scale(instance.transform.localScale, new Vector3(asset.FootprintWidth, 1f, asset.FootprintDepth));
+
+            float groundOffset = GroundOffsetFor(placement.Kind, instance);
+            var worldPosition = new Vector3((float)(placement.Cell.X * cellSize), groundOffset, (float)(placement.Cell.Z * cellSize));
+            instance.transform.position = _floatingOrigin.WorldToRender(worldPosition);
+            instance.SetActive(true);
+            return instance;
+        }
+
+        private static void ApplyTint(GameObject instance, FogVisibility state)
+        {
+            var renderer = instance.GetComponentInChildren<MeshRenderer>();
+            if (renderer == null)
+            {
+                return;
+            }
+
+            if (state == FogVisibility.Explored)
+            {
+                var block = new MaterialPropertyBlock();
+                block.SetColor("_BaseColor", ExploredTint);
+                block.SetColor("_Color", ExploredTint);
+                renderer.SetPropertyBlock(block);
+            }
+            else
+            {
+                renderer.SetPropertyBlock(null);
+            }
         }
 
         /// <summary>The asset (display name, model, footprint) a given placement kind draws - for the info window to show a clicked resource.</summary>

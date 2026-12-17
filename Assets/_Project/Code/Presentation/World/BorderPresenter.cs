@@ -1,4 +1,5 @@
 using System.Collections.Generic;
+using TheEmptying.Modules.Fog;
 using TheEmptying.Modules.Map;
 using UnityEngine;
 using UnityEngine.Rendering;
@@ -12,7 +13,10 @@ namespace TheEmptying.Presentation.World
     /// the cliff, one box per border band per chunk, drawn and pooled
     /// chunk by chunk exactly like WorldMapView's ground tiles and
     /// TemporaryChunkDecorations. A stand-in until the real terrain
-    /// exists; delete this whole class then.
+    /// exists; delete this whole class then. R31: hidden entirely on an
+    /// Unexplored square (checked at its own center) and dimmed on an
+    /// Explored one - borders are static map features like the
+    /// resources, never removed, so no ghost memory is needed.
     /// </summary>
     public sealed class BorderPresenter
     {
@@ -21,18 +25,29 @@ namespace TheEmptying.Presentation.World
         private const float BarrierHeightMeters = 4f;
         private const float CliffHeightMeters = 6f;
 
+        private static readonly Color ExploredTint = new Color(0.45f, 0.45f, 0.45f, 1f);
+
         private MapModule _mapModule;
+        private FogModule _fogModule;
         private readonly FloatingOrigin _floatingOrigin;
         private readonly Transform _root;
         private readonly Mesh _boxMesh;
         private readonly Dictionary<MapRegion, Material> _materialsByRegion;
 
-        private readonly Dictionary<ChunkCoord, List<GameObject>> _activeByChunk = new Dictionary<ChunkCoord, List<GameObject>>();
+        private sealed class BandInstance
+        {
+            public GameObject GameObject;
+            public double CenterX;
+            public double CenterZ;
+        }
+
+        private readonly Dictionary<ChunkCoord, List<BandInstance>> _activeByChunk = new Dictionary<ChunkCoord, List<BandInstance>>();
         private readonly Stack<GameObject> _pool = new Stack<GameObject>();
 
-        public BorderPresenter(MapModule mapModule, FloatingOrigin floatingOrigin)
+        public BorderPresenter(MapModule mapModule, FogModule fogModule, FloatingOrigin floatingOrigin)
         {
             _mapModule = mapModule;
+            _fogModule = fogModule;
             _floatingOrigin = floatingOrigin;
 
             _root = new GameObject("Section Borders (TEMPORARY, R30)").transform;
@@ -42,10 +57,11 @@ namespace TheEmptying.Presentation.World
             _materialsByRegion = BuildMaterials();
         }
 
-        /// <summary>After a load, the simulation (and its MapModule) is a new instance; every band goes back to its pool.</summary>
-        public void Rebind(MapModule mapModule)
+        /// <summary>After a load, the simulation (and its MapModule/FogModule) is a new instance; every band goes back to its pool.</summary>
+        public void Rebind(MapModule mapModule, FogModule fogModule)
         {
             _mapModule = mapModule;
+            _fogModule = fogModule;
 
             foreach (ChunkCoord coord in new List<ChunkCoord>(_activeByChunk.Keys))
             {
@@ -66,7 +82,7 @@ namespace TheEmptying.Presentation.World
             IReadOnlyList<(MapRegion Region, double MinX, double MinZ, double MaxX, double MaxZ)> bands =
                 _mapModule.Layout.BorderBandsInRect(originX, originZ, originX + chunkSize, originZ + chunkSize);
 
-            var instances = new List<GameObject>(bands.Count);
+            var instances = new List<BandInstance>(bands.Count);
             foreach ((MapRegion region, double minX, double minZ, double maxX, double maxZ) in bands)
             {
                 GameObject instance = Spawn();
@@ -75,8 +91,12 @@ namespace TheEmptying.Presentation.World
 
                 var worldOrigin = new Vector3((float)minX, 0f, (float)minZ);
                 instance.transform.position = _floatingOrigin.WorldToRender(worldOrigin);
-                instance.SetActive(true);
-                instances.Add(instance);
+
+                double centerX = (minX + maxX) * 0.5;
+                double centerZ = (minZ + maxZ) * 0.5;
+                var band = new BandInstance { GameObject = instance, CenterX = centerX, CenterZ = centerZ };
+                ApplyFogState(band);
+                instances.Add(band);
             }
 
             _activeByChunk[coord] = instances;
@@ -84,18 +104,66 @@ namespace TheEmptying.Presentation.World
 
         public void HideChunk(ChunkCoord coord)
         {
-            if (!_activeByChunk.TryGetValue(coord, out List<GameObject> instances))
+            if (!_activeByChunk.TryGetValue(coord, out List<BandInstance> instances))
             {
                 return;
             }
 
-            foreach (GameObject instance in instances)
+            foreach (BandInstance band in instances)
             {
-                instance.SetActive(false);
-                _pool.Push(instance);
+                band.GameObject.SetActive(false);
+                _pool.Push(band.GameObject);
             }
 
             _activeByChunk.Remove(coord);
+        }
+
+        /// <summary>R31: called whenever fog changes - shows, hides or dims every active band for its own center's current fog state.</summary>
+        public void RefreshFog()
+        {
+            if (_fogModule == null)
+            {
+                return;
+            }
+
+            foreach (List<BandInstance> instances in _activeByChunk.Values)
+            {
+                foreach (BandInstance band in instances)
+                {
+                    ApplyFogState(band);
+                }
+            }
+        }
+
+        private void ApplyFogState(BandInstance band)
+        {
+            if (_fogModule == null)
+            {
+                band.GameObject.SetActive(true);
+                return;
+            }
+
+            FogVisibility state = _fogModule.StateAt(band.CenterX, band.CenterZ);
+            if (state == FogVisibility.Unexplored)
+            {
+                band.GameObject.SetActive(false);
+                return;
+            }
+
+            band.GameObject.SetActive(true);
+
+            var renderer = band.GameObject.GetComponent<MeshRenderer>();
+            if (state == FogVisibility.Explored)
+            {
+                var block = new MaterialPropertyBlock();
+                block.SetColor("_BaseColor", ExploredTint);
+                block.SetColor("_Color", ExploredTint);
+                renderer.SetPropertyBlock(block);
+            }
+            else
+            {
+                renderer.SetPropertyBlock(null);
+            }
         }
 
         private GameObject Spawn()

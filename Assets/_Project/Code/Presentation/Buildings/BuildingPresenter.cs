@@ -1,5 +1,6 @@
 using System.Collections.Generic;
 using TheEmptying.Modules.Buildings;
+using TheEmptying.Modules.Fog;
 using TheEmptying.Presentation.Content;
 using TheEmptying.Presentation.World;
 using UnityEngine;
@@ -13,6 +14,10 @@ namespace TheEmptying.Presentation.Buildings
     /// get added to or get removed once placed (the player can never
     /// place, move or remove one), so this only ever rebuilds on demand
     /// (after founding, and after a load) - never a per-frame Update().
+    /// R31: a building can only ever be placed on ground that's already
+    /// Explored or better (ZonesModule.CanPaintCell), so in practice this
+    /// check never actually hides one - it's here only as a safety net,
+    /// not something that needs its own periodic refresh.
     /// </summary>
     public sealed class BuildingPresenter : MonoBehaviour
     {
@@ -46,7 +51,7 @@ namespace TheEmptying.Presentation.Buildings
         public bool TryGetBuildingForInstance(GameObject instance, out EntityId id) => _entityByInstance.TryGetValue(instance, out id);
 
         /// <summary>Redraws every placed building from scratch - call once right after founding, and once after a load.</summary>
-        public void Rebuild(BuildingsModule buildingsModule)
+        public void Rebuild(BuildingsModule buildingsModule, FogModule fogModule)
         {
             foreach (GameObject instance in _instances.Values)
             {
@@ -60,6 +65,11 @@ namespace TheEmptying.Presentation.Buildings
             {
                 BuildingState building = row.Value;
                 if (!_assetsById.TryGetValue(building.ContentId, out BuildingAsset asset) || asset.Model == null)
+                {
+                    continue;
+                }
+
+                if (fogModule != null && fogModule.IsUnexplored(building.WorldX, building.WorldZ))
                 {
                     continue;
                 }

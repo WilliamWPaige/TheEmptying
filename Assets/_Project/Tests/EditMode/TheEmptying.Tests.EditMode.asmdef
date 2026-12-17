@@ -6,6 +6,7 @@
         "TheEmptying.Presentation",
         "TheEmptying.Editor",
         "TheEmptying.Modules.Map",
+        "TheEmptying.Modules.Fog",
         "TheEmptying.Modules.Buildings",
         "TheEmptying.Modules.Zones",
         "TheEmptying.Modules.People",

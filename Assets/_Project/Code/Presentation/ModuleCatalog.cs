@@ -1,7 +1,9 @@
+using System.Linq;
 using TheEmptying.Core.Modules;
 using TheEmptying.Modules.Buildings;
 using TheEmptying.Modules.Construction;
 using TheEmptying.Modules.Discovery;
+using TheEmptying.Modules.Fog;
 using TheEmptying.Modules.Jobs;
 using TheEmptying.Modules.LooseItems;
 using TheEmptying.Modules.Map;
@@ -32,12 +34,19 @@ namespace TheEmptying.Presentation
             var map = new MapModule();
             var buildings = new BuildingsModule(map);
             var ponds = new PondsModule(map);
-            var zones = new ZonesModule(map, buildings, ponds);
+            var fog = new FogModule(map);
+            var zones = new ZonesModule(map, buildings, ponds, fog);
             var looseItems = new LooseItemsModule(map, buildings, ponds, zones);
             var resources = new ResourcesModule();
             var people = new PeopleModule(map, buildings, zones, ponds, looseItems, resources);
             var construction = new ConstructionModule(map, buildings, zones, looseItems, resources);
             var jobs = new JobsModule(people, resources, zones, construction);
+
+            // R31: Fog depends only on Map (never People), so no cycle with Zones (which
+            // depends on Fog for its paint check) and People (which depends on Zones) is
+            // possible - the sight-source feed comes in through this delegate instead,
+            // wired here once both modules exist.
+            fog.SightSourceProvider = () => people.People.Select(kvp => (kvp.Value.WorldX, kvp.Value.WorldZ));
 
             people.ScoutJobHolderPredicate = jobs.IsScoutJobHolder;
             people.HaulerJobHolderPredicate = jobs.IsHaulerJobHolder;
@@ -53,7 +62,7 @@ namespace TheEmptying.Presentation
             people.ConstructionMaterialDeliveredHandler = construction.OnMaterialDelivered;
             people.ConstructionBuilderStoppedHandler = construction.ReleaseBuilder;
 
-            return new IModule[] { map, buildings, zones, ponds, looseItems, resources, people, construction, new DiscoveryModule(), jobs };
+            return new IModule[] { map, fog, buildings, zones, ponds, looseItems, resources, people, construction, new DiscoveryModule(), jobs };
         }
     }
 }

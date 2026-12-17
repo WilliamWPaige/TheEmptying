@@ -1,5 +1,6 @@
 using System.Collections.Generic;
 using TheEmptying.Core.Content;
+using TheEmptying.Modules.Fog;
 using TheEmptying.Modules.Map;
 using TheEmptying.Modules.Ponds;
 using TheEmptying.Presentation.Content;
@@ -17,14 +18,35 @@ namespace TheEmptying.Presentation.World
     /// camera approaches, so a pond far away stays ungenerated) but
     /// syncs straight from PondsModule.Ponds every frame instead of
     /// pooling per chunk - the entity list is already exactly the set
-    /// of ponds worth drawing.
+    /// of ponds worth drawing. R31: hidden on an Unexplored square;
+    /// shown as a remembered snapshot (FogGhostTracker), not the live
+    /// data, while its square is merely Explored - since a pond's fill
+    /// level can change (PondRefillSystem runs regardless of anyone
+    /// watching) while nobody's there to see it.
     /// </summary>
     public sealed class PondsPresenter : MonoBehaviour
     {
         private const string PondContentId = "resource.pond";
 
+        private readonly struct PondSnapshot
+        {
+            public readonly double CenterX;
+            public readonly double CenterZ;
+            public readonly double RadiusMeters;
+            public readonly bool IsDry;
+
+            public PondSnapshot(double centerX, double centerZ, double radiusMeters, bool isDry)
+            {
+                CenterX = centerX;
+                CenterZ = centerZ;
+                RadiusMeters = radiusMeters;
+                IsDry = isDry;
+            }
+        }
+
         private PondsModule _pondsModule;
         private MapModule _mapModule;
+        private FogModule _fogModule;
         private SettingsRegistry _settings;
         private FloatingOrigin _floatingOrigin;
         private StrategyCameraController _cameraController;
@@ -38,14 +60,18 @@ namespace TheEmptying.Presentation.World
         private readonly Dictionary<GameObject, EntityId> _entityByInstance = new Dictionary<GameObject, EntityId>();
         private readonly HashSet<EntityId> _seenThisSync = new HashSet<EntityId>();
         private readonly List<EntityId> _toRemove = new List<EntityId>();
+        private readonly List<(EntityId Key, PondSnapshot Live)> _liveScratch = new List<(EntityId, PondSnapshot)>();
+        private FogGhostTracker<EntityId, PondSnapshot> _ghostTracker;
 
-        public void Initialize(PondsModule pondsModule, MapModule mapModule, SettingsRegistry settings, FloatingOrigin floatingOrigin, StrategyCameraController cameraController)
+        public void Initialize(PondsModule pondsModule, MapModule mapModule, FogModule fogModule, SettingsRegistry settings, FloatingOrigin floatingOrigin, StrategyCameraController cameraController)
         {
             _pondsModule = pondsModule;
             _mapModule = mapModule;
+            _fogModule = fogModule;
             _settings = settings;
             _floatingOrigin = floatingOrigin;
             _cameraController = cameraController;
+            _ghostTracker = new FogGhostTracker<EntityId, PondSnapshot>(s => (s.CenterX, s.CenterZ));
 
             _root = new GameObject("Ponds").transform;
             _floatingOrigin.Shifted += delta => _root.position -= delta;
@@ -58,12 +84,14 @@ namespace TheEmptying.Presentation.World
             _dryMaterial = BuildMaterial(new Color(0.55f, 0.5f, 0.35f, 1f));
         }
 
-        /// <summary>After a load, the simulation (and its PondsModule/MapModule) is a new instance; every drawn pond is destroyed and rebuilt from the new one.</summary>
-        public void Rebind(PondsModule pondsModule, MapModule mapModule, SettingsRegistry settings)
+        /// <summary>After a load, the simulation (and its PondsModule/MapModule/FogModule) is a new instance; every drawn pond is destroyed and rebuilt from the new one.</summary>
+        public void Rebind(PondsModule pondsModule, MapModule mapModule, FogModule fogModule, SettingsRegistry settings)
         {
             _pondsModule = pondsModule;
             _mapModule = mapModule;
+            _fogModule = fogModule;
             _settings = settings;
+            _ghostTracker.Clear();
 
             foreach (GameObject instance in _instances.Values)
             {
@@ -117,30 +145,49 @@ namespace TheEmptying.Presentation.World
 
         private void Sync()
         {
-            _seenThisSync.Clear();
-
+            _liveScratch.Clear();
             foreach (KeyValuePair<EntityId, PondState> row in _pondsModule.Ponds)
             {
-                _seenThisSync.Add(row.Key);
+                _liveScratch.Add((row.Key, new PondSnapshot(row.Value.CenterX, row.Value.CenterZ, row.Value.RadiusMeters, row.Value.IsDry)));
+            }
 
-                if (!_instances.TryGetValue(row.Key, out GameObject instance))
+            IReadOnlyList<(EntityId Key, PondSnapshot Shown, FogVisibility State)> toShow = _fogModule != null
+                ? _ghostTracker.Reconcile(_fogModule, _liveScratch)
+                : AllAsVisible();
+
+            _seenThisSync.Clear();
+            foreach ((EntityId key, PondSnapshot shown, FogVisibility state) in toShow)
+            {
+                _seenThisSync.Add(key);
+
+                if (!_instances.TryGetValue(key, out GameObject instance))
                 {
                     instance = Instantiate(_modelPrefab, _root);
-                    _instances[row.Key] = instance;
-                    _entityByInstance[instance] = row.Key;
+                    _instances[key] = instance;
+                    _entityByInstance[instance] = key;
                 }
 
-                float diameter = (float)(row.Value.RadiusMeters * 2.0);
+                float diameter = (float)(shown.RadiusMeters * 2.0);
                 Vector3 scale = instance.transform.localScale;
                 instance.transform.localScale = new Vector3(diameter, scale.y, diameter);
 
-                var worldPosition = new Vector3((float)row.Value.CenterX, 0f, (float)row.Value.CenterZ);
+                var worldPosition = new Vector3((float)shown.CenterX, 0f, (float)shown.CenterZ);
                 instance.transform.position = _floatingOrigin.WorldToRender(worldPosition);
 
                 var renderer = instance.GetComponent<MeshRenderer>();
                 if (renderer != null)
                 {
-                    renderer.sharedMaterial = row.Value.IsDry ? _dryMaterial : _wetMaterial;
+                    Material baseMaterial = shown.IsDry ? _dryMaterial : _wetMaterial;
+                    renderer.sharedMaterial = baseMaterial;
+                    renderer.SetPropertyBlock(null);
+
+                    if (state == FogVisibility.Explored)
+                    {
+                        var block = new MaterialPropertyBlock();
+                        block.SetColor("_BaseColor", baseMaterial.color * 0.45f);
+                        block.SetColor("_Color", baseMaterial.color * 0.45f);
+                        renderer.SetPropertyBlock(block);
+                    }
                 }
             }
 
@@ -165,6 +212,17 @@ namespace TheEmptying.Presentation.World
                 _instances.Remove(id);
                 Destroy(instance);
             }
+        }
+
+        private List<(EntityId Key, PondSnapshot Shown, FogVisibility State)> AllAsVisible()
+        {
+            var results = new List<(EntityId, PondSnapshot, FogVisibility)>(_liveScratch.Count);
+            foreach ((EntityId key, PondSnapshot live) in _liveScratch)
+            {
+                results.Add((key, live, FogVisibility.Visible));
+            }
+
+            return results;
         }
 
         private static ResourceAsset FindAsset(IReadOnlyList<ResourceAsset> assets, string id)

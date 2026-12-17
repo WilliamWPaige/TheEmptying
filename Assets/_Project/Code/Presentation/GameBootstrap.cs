@@ -14,6 +14,7 @@ using TheEmptying.Core.Timekeeping;
 using TheEmptying.Modules.Buildings;
 using TheEmptying.Modules.Construction;
 using TheEmptying.Modules.Discovery;
+using TheEmptying.Modules.Fog;
 using TheEmptying.Modules.Jobs;
 using TheEmptying.Modules.LooseItems;
 using TheEmptying.Modules.Map;
@@ -101,6 +102,7 @@ namespace TheEmptying.Presentation
 
         private readonly FloatingOrigin _floatingOrigin = new FloatingOrigin();
         private MapModule _mapModule;
+        private FogModule _fogModule;
         private WorldMapView _worldMapView;
         private MapCursorPresenter _mapCursor;
         private PeopleModule _peopleModule;
@@ -431,6 +433,7 @@ namespace TheEmptying.Presentation
             (Simulation simulation, StartupReport report) = SimulationBuilder.Build(FixedWorldSeed, sources, modules, ErrorMode.Development, logSink: this, contentAssets: contentAssets, contentAssetProblems: contentAssetProblems);
             _simulation = simulation;
             _mapModule = modules.OfType<MapModule>().First();
+            _fogModule = modules.OfType<FogModule>().First();
             _buildingsModule = modules.OfType<BuildingsModule>().First();
             _zonesModule = modules.OfType<ZonesModule>().First();
             _pondsModule = modules.OfType<PondsModule>().First();
@@ -573,22 +576,22 @@ namespace TheEmptying.Presentation
             _cameraController.Initialize(gameplayMap, _simulation.Settings, _uiDocument.rootVisualElement, _mapModule, _floatingOrigin);
 
             _worldMapView = gameObject.AddComponent<WorldMapView>();
-            _worldMapView.Initialize(_mapModule, _pondsModule, _simulation.Settings, _floatingOrigin, _cameraController);
+            _worldMapView.Initialize(_mapModule, _pondsModule, _fogModule, _simulation.Settings, _floatingOrigin, _cameraController);
 
             _mapCursor = gameObject.AddComponent<MapCursorPresenter>();
-            _mapCursor.Initialize(_mapModule, _floatingOrigin, camera, _uiDocument.rootVisualElement);
+            _mapCursor.Initialize(_mapModule, _fogModule, _floatingOrigin, camera, _uiDocument.rootVisualElement);
 
             _personPresenter = gameObject.AddComponent<PersonPresenter>();
             _personPresenter.Initialize(_peopleModule, _mapModule, _floatingOrigin, _worldMapView, _simulation.Settings);
 
             _pondsPresenter = gameObject.AddComponent<PondsPresenter>();
-            _pondsPresenter.Initialize(_pondsModule, _mapModule, _simulation.Settings, _floatingOrigin, _cameraController);
+            _pondsPresenter.Initialize(_pondsModule, _mapModule, _fogModule, _simulation.Settings, _floatingOrigin, _cameraController);
 
             _buildingPresenter = gameObject.AddComponent<BuildingPresenter>();
             _buildingPresenter.Initialize(_floatingOrigin);
 
             _constructionSitePresenter = gameObject.AddComponent<ConstructionSitePresenter>();
-            _constructionSitePresenter.Initialize(_floatingOrigin, _constructionModule);
+            _constructionSitePresenter.Initialize(_floatingOrigin, _constructionModule, _fogModule);
 
             _buildPlacement = gameObject.AddComponent<BuildPlacementController>();
             _buildPlacement.Initialize(_constructionModule, _mapModule, _floatingOrigin, camera, _uiDocument.rootVisualElement, ShowToast);
@@ -617,6 +620,7 @@ namespace TheEmptying.Presentation
                 _pondsModule,
                 _looseItemsModule,
                 _constructionModule,
+                _fogModule,
                 _simulation.Content,
                 _floatingOrigin,
                 _cameraController,
@@ -699,7 +703,7 @@ namespace TheEmptying.Presentation
             _spawnCheat.BuildSections(_cheatMenu);
 
             // Rebuilt fresh every time (unlike SpawnCheat): it must always hold the current MapModule, which a Load replaces.
-            new MapCheat(_mapModule, _cameraController).BuildSections(_cheatMenu);
+            new MapCheat(_mapModule, _fogModule, _cameraController).BuildSections(_cheatMenu);
             new PeopleCheat(_peopleModule, _cameraController, _worldSelection).BuildSections(_cheatMenu);
             new StockpileCheat(_zonesModule, _worldSelection, _simulation.Content, ShowToast).BuildSections(_cheatMenu);
             new DiscoveryCheat(_discoveryModule).BuildSections(_cheatMenu);
@@ -710,7 +714,7 @@ namespace TheEmptying.Presentation
         private void BuildDebugWindow()
         {
             _debugWindow = gameObject.AddComponent<DebugWindowPresenter>();
-            _debugWindow.Initialize(_uiDocument.rootVisualElement, _cheatMenu, _mapModule, _cameraController);
+            _debugWindow.Initialize(_uiDocument.rootVisualElement, _cheatMenu, _mapModule, _fogModule, _cameraController);
         }
 
         /// <summary>R14: the Discoveries window - built once; Load() rebinds it to the freshly loaded DiscoveryModule and content.</summary>
@@ -954,7 +958,7 @@ namespace TheEmptying.Presentation
             }
 
             _peopleModule.SpawnFoundersInside(keepId);
-            _buildingPresenter.Rebuild(_buildingsModule);
+            _buildingPresenter.Rebuild(_buildingsModule, _fogModule);
 
             if (_siteMarker != null)
             {
@@ -1666,6 +1670,7 @@ namespace TheEmptying.Presentation
                 _gameOverScreen?.RemoveFromHierarchy();
                 _gameOverScreen = null;
                 _mapModule = modules.OfType<MapModule>().First();
+                _fogModule = modules.OfType<FogModule>().First();
                 _buildingsModule = modules.OfType<BuildingsModule>().First();
                 _zonesModule = modules.OfType<ZonesModule>().First();
                 _pondsModule = modules.OfType<PondsModule>().First();
@@ -1692,13 +1697,13 @@ namespace TheEmptying.Presentation
                 _jobsWindow?.Rebind(_jobsModule, _peopleModule, _simulation.Content);
                 _buildWindow?.Rebind(_constructionModule, _simulation.Content);
                 _buildPlacement?.Rebind(_constructionModule, _mapModule);
-                _constructionSitePresenter?.Rebind(_constructionModule);
+                _constructionSitePresenter?.Rebind(_constructionModule, _fogModule);
                 BuiltInConsoleCommands.RegisterAll(_simulation, this, this);
                 _cameraController?.Rebind(_simulation.Settings, _mapModule);
-                _debugWindow?.Rebind(_mapModule, _cameraController);
-                _worldMapView?.Rebind(_mapModule, _pondsModule, _simulation.Settings);
+                _debugWindow?.Rebind(_mapModule, _fogModule, _cameraController);
+                _worldMapView?.Rebind(_mapModule, _pondsModule, _fogModule, _simulation.Settings);
                 _personPresenter?.Rebind(_peopleModule, _mapModule, _simulation.Settings);
-                _pondsPresenter?.Rebind(_pondsModule, _mapModule, _simulation.Settings);
+                _pondsPresenter?.Rebind(_pondsModule, _mapModule, _fogModule, _simulation.Settings);
                 _zonePresenter?.Rebind(_simulation.Content, _mapModule);
                 _zonePresenter?.Rebuild(_zonesModule);
                 _stockpileStackPresenter?.Rebind(_simulation.Content, _simulation.Settings);
@@ -1708,8 +1713,8 @@ namespace TheEmptying.Presentation
                 _looseItemPresenter?.Rebuild(_looseItemsModule);
                 _looseItemPresenter?.SetIconsVisible(_itemIconsOverlayVisible);
                 _zoningMenu?.Rebind(_mapModule, _zonesModule, _simulation.Content, _simulation.Settings);
-                _worldSelection?.Rebind(_peopleModule, _jobsModule, _mapModule, _buildingsModule, _zonesModule, _pondsModule, _looseItemsModule, _constructionModule, _simulation.Content);
-                _buildingPresenter?.Rebuild(_buildingsModule);
+                _worldSelection?.Rebind(_peopleModule, _jobsModule, _mapModule, _buildingsModule, _zonesModule, _pondsModule, _looseItemsModule, _constructionModule, _fogModule, _simulation.Content);
+                _buildingPresenter?.Rebuild(_buildingsModule, _fogModule);
                 ShowSiteMarkerIfNotFounded();
                 BuildCheatMenu();
                 _debugWindow?.RebuildCheatsStructure();

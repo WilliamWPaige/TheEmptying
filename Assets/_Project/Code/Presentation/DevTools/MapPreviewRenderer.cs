@@ -1,3 +1,4 @@
+using TheEmptying.Modules.Fog;
 using TheEmptying.Modules.Map;
 using UnityEngine;
 
@@ -10,13 +11,14 @@ namespace TheEmptying.Presentation.DevTools
     /// camera's position marked. Reads MapRegion.RegionAt pixel by pixel
     /// (a resolution far coarser than the world's own cells), so it never
     /// needs the real 3D chunk visuals to show a seed that may not even be
-    /// the game's own.
+    /// the game's own. R31: optionally darkens pixels for fog - only
+    /// meaningful for the game's own seed and layout, never a previewed one.
     /// </summary>
     public static class MapPreviewRenderer
     {
         private const int MarkerHalfSizePixels = 2;
 
-        public static Texture2D BuildTexture(SectionLayout layout, int resolution, (double X, double Z) startingSite, (double X, double Z) cameraPosition)
+        public static Texture2D BuildTexture(SectionLayout layout, int resolution, (double X, double Z) startingSite, (double X, double Z) cameraPosition, FogModule fogModule = null)
         {
             var texture = new Texture2D(resolution, resolution, TextureFormat.RGBA32, mipChain: false)
             {
@@ -34,7 +36,7 @@ namespace TheEmptying.Presentation.DevTools
                 for (int px = 0; px < resolution; px++)
                 {
                     double worldX = (px + 0.5) / resolution * layout.WorldWidthMeters;
-                    pixels[py * resolution + px] = ColorFor(layout.RegionAt(worldX, worldZ));
+                    pixels[py * resolution + px] = ColorFor(layout.RegionAt(worldX, worldZ), fogModule, worldX, worldZ);
                 }
             }
 
@@ -72,9 +74,9 @@ namespace TheEmptying.Presentation.DevTools
             }
         }
 
-        private static Color32 ColorFor(MapRegion region)
+        private static Color32 ColorFor(MapRegion region, FogModule fogModule, double worldX, double worldZ)
         {
-            return region switch
+            Color32 baseColor = region switch
             {
                 MapRegion.Section1 => new Color32(220, 170, 120, 255),
                 MapRegion.Section2 => new Color32(140, 200, 190, 255),
@@ -86,6 +88,21 @@ namespace TheEmptying.Presentation.DevTools
                 MapRegion.BorderCliff => new Color32(31, 31, 36, 255),
                 _ => new Color32(0, 0, 0, 255)
             };
+
+            if (fogModule == null)
+            {
+                return baseColor;
+            }
+
+            switch (fogModule.StateAt(worldX, worldZ))
+            {
+                case FogVisibility.Unexplored:
+                    return new Color32(0, 0, 0, 255);
+                case FogVisibility.Explored:
+                    return new Color32((byte)(baseColor.r * 0.45f), (byte)(baseColor.g * 0.45f), (byte)(baseColor.b * 0.45f), 255);
+                default:
+                    return baseColor;
+            }
         }
     }
 }

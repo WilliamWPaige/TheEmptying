@@ -31,6 +31,7 @@
             <ui:VisualElement name="debug-map-toolbar" class="debug-toolbar">
                 <ui:Button name="debug-map-preview-seed-button" text="Preview another seed" class="debug-toolbar-button" />
                 <ui:Button name="debug-map-back-to-game-seed-button" text="Back to game's seed" class="debug-toolbar-button" />
+                <ui:Toggle name="debug-map-show-fog-toggle" label="Show fog" class="debug-toolbar-button" />
             </ui:VisualElement>
         </ui:VisualElement>
     </ui:VisualElement>
